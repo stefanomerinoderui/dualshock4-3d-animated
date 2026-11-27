@@ -585,7 +585,7 @@
       },
       (xhr) => {
         if (xhr.total) {
-          const pct = Math.round((xhr.loaded / xhr.total) * 100);
+          const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
           loadingText.textContent = `Loading Dualshock_4_animated.glb... ${pct}%`;
         }
       },

@@ -253,6 +253,36 @@
       color: var(--muted);
       line-height: 1.4;
     }
+    #attribution-badge {
+      position: absolute;
+      bottom: 16px;
+      left: 16px;
+      z-index: 10;
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    #attribution-badge a, .sidebar-footer a {
+      color: #60a5fa;
+      text-decoration: none;
+      font-weight: 500;
+    }
+    #attribution-badge a:hover, .sidebar-footer a:hover {
+      text-decoration: underline;
+    }
+    .sidebar-footer {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.45;
+      background: rgba(15, 18, 25, 0.45);
+    }
   </style>
   <script type="importmap">
     {
@@ -279,6 +309,9 @@
       <button class="cam-btn" data-cam="top">Top / Triggers</button>
       <button class="cam-btn" data-cam="back">Back / L2 & R2</button>
       <button class="cam-btn" data-cam="side">Side Profile</button>
+    </div>
+    <div id="attribution-badge">
+      3D Model: <a href="https://sketchfab.com/3d-models/dualshock-4-playstation-controller-e3c2f0dc16524fc19cdde45bad1de1a9" target="_blank" rel="noopener noreferrer">DualShock 4 PlayStation Controller</a> by <a href="https://sketchfab.com/shaielwolf" target="_blank" rel="noopener noreferrer">shaielwolf</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)
     </div>
   </div>
 
@@ -396,6 +429,11 @@
           <span class="val" id="val-RY">0.00</span>
         </div>
       </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <div><b>Model Attribution (CC BY 4.0)</b></div>
+      <div>Original 3D model <a href="https://sketchfab.com/3d-models/dualshock-4-playstation-controller-e3c2f0dc16524fc19cdde45bad1de1a9" target="_blank" rel="noopener noreferrer">DualShock 4 PlayStation Controller</a> created by <a href="https://sketchfab.com/shaielwolf" target="_blank" rel="noopener noreferrer">shaielwolf</a> on Sketchfab (modeled in Maya, textured in Substance). Modified to rig movable inputs.</div>
     </div>
   </aside>
 

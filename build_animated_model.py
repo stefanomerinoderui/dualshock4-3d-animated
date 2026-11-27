@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+"""
+Splits and rigs the static DualShock 4 GLB model into individually movable
+physical input nodes with accurate local pivot points and embedded glTF
+AnimationClips.
+
+Original model: model/source/Dualshock_4.glb
+Output model:   model/Dualshock_4_animated.glb
+"""
+
+import json
+import math
+import os
+import struct
+
+import numpy as np
+
+SOURCE_GLB = (
+    "/home/stefano/Projects/dualshock4-3d-animated/model/source/Dualshock_4.glb"
+)
+OUTPUT_GLB = (
+    "/home/stefano/Projects/dualshock4-3d-animated/model/Dualshock_4_animated.glb"
+)
+
+DTYPE_MAP = {
+    5120: np.int8,
+    5121: np.uint8,
+    5122: np.int16,
+    5123: np.uint16,
+    5125: np.uint32,
+    5126: np.float32,
+}
+NUM_COMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+
+
+def load_glb(path):
+    with open(path, "rb") as f:
+        magic, version, length = struct.unpack("<4sII", f.read(12))
+        assert magic == b"glTF" and version == 2
+        chunk_len, chunk_type = struct.unpack("<I4s", f.read(8))
+        assert chunk_type == b"JSON"
+        gltf = json.loads(f.read(chunk_len).decode("utf-8"))
+        bin_len, bin_type = struct.unpack("<I4s", f.read(8))
+        assert bin_type == b"BIN\x00"
+        bin_data = f.read(bin_len)
+    return gltf, bytearray(bin_data)
+
+
+def read_accessor(gltf, bin_data, idx):
+    acc = gltf["accessors"][idx]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    count = acc["count"]
+    dtype = DTYPE_MAP[acc["componentType"]]
+    num_comp = NUM_COMP[acc["type"]]
+    itemsize = np.dtype(dtype).itemsize
+    stride = bv.get("byteStride", itemsize * num_comp)
+    arr = np.ndarray(
+        shape=(count, num_comp),
+        dtype=dtype,
+        buffer=bin_data,
+        offset=offset,
+        strides=(stride, itemsize),
+    ).copy()
+    return arr if num_comp > 1 else arr[:, 0]
+
+
+def get_connected_components(pos, indices):
+    """Clusters vertices by quantized 3D position and finds connected triangle islands."""
+    pos_rounded = np.round(pos, 5)
+    _, inv = np.unique(pos_rounded, axis=0, return_inverse=True)
+    n_uniq = int(inv.max() + 1)
+    parent = list(range(n_uniq))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i, j):
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[ri] = rj
+
+    tris = indices.reshape(-1, 3)
+    for t in tris:
+        u, v, w = int(inv[t[0]]), int(inv[t[1]]), int(inv[t[2]])
+        union(u, v)
+        union(v, w)
+
+    comp_tris = {}
+    for t_idx, t in enumerate(tris):
+        root = find(int(inv[t[0]]))
+        comp_tris.setdefault(root, []).append(t_idx)
+
+    components = []
+    for root, t_indices in comp_tris.items():
+        sub_tris = tris[t_indices]
+        used_verts = np.unique(sub_tris)
+        components.append((used_verts, sub_tris))
+    return components
+
+
+def append_to_bin(bin_data, raw_bytes, align=4):
+    while len(bin_data) % align != 0:
+        bin_data.append(0)
+    offset = len(bin_data)
+    bin_data.extend(raw_bytes)
+    return offset, len(raw_bytes)
+
+
+def add_accessor(gltf, bin_data, arr, component_type, acc_type, target=None):
+    raw = arr.tobytes()
+    offset, byte_len = append_to_bin(bin_data, raw, align=4)
+    bv = {"buffer": 0, "byteOffset": offset, "byteLength": byte_len}
+    if target is not None:
+        bv["target"] = target
+    bv_idx = len(gltf["bufferViews"])
+    gltf["bufferViews"].append(bv)
+
+    acc = {
+        "bufferView": bv_idx,
+        "byteOffset": 0,
+        "componentType": component_type,
+        "count": int(len(arr)),
+        "type": acc_type,
+    }
+    if acc_type == "SCALAR":
+        acc["min"] = [float(arr.min())] if component_type == 5126 else [int(arr.min())]
+        acc["max"] = [float(arr.max())] if component_type == 5126 else [int(arr.max())]
+    else:
+        acc["min"] = [float(x) for x in arr.min(axis=0)]
+        acc["max"] = [float(x) for x in arr.max(axis=0)]
+
+    acc_idx = len(gltf["accessors"])
+    gltf["accessors"].append(acc)
+    return acc_idx
+
+
+def create_submesh_primitive(gltf, bin_data, orig_prim, vert_indices, tris, pivot):
+    """Creates a new mesh primitive with vertices shifted by -pivot."""
+    remap = {int(old_idx): new_idx for new_idx, old_idx in enumerate(vert_indices)}
+    new_tris = np.vectorize(remap.get)(tris).astype(np.uint16).reshape(-1)
+
+    orig_pos = read_accessor(gltf, bin_data, orig_prim["attributes"]["POSITION"])
+    sub_pos = (orig_pos[vert_indices] - np.array(pivot, dtype=np.float32)).astype(
+        np.float32
+    )
+
+    new_attrs = {}
+    new_attrs["POSITION"] = add_accessor(
+        gltf, bin_data, sub_pos, 5126, "VEC3", target=34962
+    )
+
+    for attr_name, acc_idx in orig_prim["attributes"].items():
+        if attr_name == "POSITION":
+            continue
+        acc = gltf["accessors"][acc_idx]
+        arr = read_accessor(gltf, bin_data, acc_idx)[vert_indices]
+        new_attrs[attr_name] = add_accessor(
+            gltf, bin_data, arr, acc["componentType"], acc["type"], target=34962
+        )
+
+    ind_acc = add_accessor(gltf, bin_data, new_tris, 5123, "SCALAR", target=34963)
+    return {
+        "attributes": new_attrs,
+        "indices": ind_acc,
+        "material": orig_prim["material"],
+        "mode": orig_prim.get("mode", 4),
+    }
+
+
+def quat_from_axis_angle(axis, angle_rad):
+    ax = np.array(axis, dtype=np.float64)
+    ax = ax / np.linalg.norm(ax)
+    s = math.sin(angle_rad / 2.0)
+    c = math.cos(angle_rad / 2.0)
+    return [float(ax[0] * s), float(ax[1] * s), float(ax[2] * s), float(c)]
+
+
+def classify_button(center):
+    x, y, z = center
+    if abs(x) < 1.0 and y < 10.0:
+        return (
+            "Button_PS",
+            [0.0, 8.508, 2.021],
+            {"type": "translate", "delta": [0.0, 0.0, -0.30]},
+        )
+    if x < -5.0 and y > 15.5:
+        return (
+            "Button_Share",
+            [-6.248, 16.011, 2.901],
+            {"type": "translate", "delta": [0.0, 0.033, -0.25]},
+        )
+    if x > 5.0 and x < 7.0 and y > 15.5:
+        return (
+            "Button_Options",
+            [6.248, 16.011, 2.901],
+            {"type": "translate", "delta": [0.0, 0.033, -0.25]},
+        )
+    # D-Pad (left side, center around X=-9.608, Y=12.933)
+    if x < -10.3:
+        return (
+            "DPad_Left",
+            [-11.033, 12.933, 3.311],
+            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+        )
+    if x < -7.0 and x > -9.0:
+        return (
+            "DPad_Right",
+            [-8.184, 12.933, 3.311],
+            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+        )
+    if x < -9.0 and y < 12.2:
+        return (
+            "DPad_Down",
+            [-9.608, 11.508, 3.311],
+            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+        )
+    if x < -9.0 and y > 13.5:
+        return (
+            "DPad_Up",
+            [-9.608, 14.357, 3.311],
+            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+        )
+    # Face buttons (right side, center around X=9.612, Y=12.932)
+    if x > 6.5 and x < 8.5:
+        return (
+            "Button_Square",
+            [7.415, 12.932, 3.430],
+            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+        )
+    if x > 10.7:
+        return (
+            "Button_Circle",
+            [11.809, 12.932, 3.428],
+            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+        )
+    if x > 8.5 and y < 11.8:
+        return (
+            "Button_Cross",
+            [9.612, 10.735, 3.428],
+            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+        )
+    if x > 8.5 and y > 14.0:
+        return (
+            "Button_Triangle",
+            [9.612, 15.129, 3.428],
+            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+        )
+    raise ValueError(f"Unrecognized button component at {center}")
+
+
+def classify_trigger(center, num_verts):
+    x, y, z = center
+    side = "L" if x < 0 else "R"
+    sign = -1.0 if x < 0 else 1.0
+    if num_verts > 1000:
+        # L2 / R2 analog trigger hinged at upper-inner lip
+        name = f"Trigger_{side}2"
+        pivot = [sign * 9.304, 17.600, -1.350]
+        motion = {"type": "rotate", "axis": [1.0, 0.0, 0.0], "angle_deg": -20.0}
+        return name, pivot, motion
+    elif z > 0.0:
+        # L1 / R1 shoulder bumper
+        name = f"Bumper_{side}1"
+        pivot = [sign * 9.363, 18.213, 0.989]
+        motion = {"type": "translate", "delta": [0.0, -0.25, -0.10]}
+        return name, pivot, motion
+    else:
+        # Static divider strip between L1/R1 and L2/R2
+        name = f"Trigger_Divider_{side}"
+        pivot = [sign * 9.346, 18.100, -0.600]
+        motion = None
+        return name, pivot, motion
+
+
+def classify_joystick(center):
+    x, y, z = center
+    if x < 0:
+        return "Stick_Left", [-4.889, 8.692, 1.099]
+    else:
+        return "Stick_Right", [4.889, 8.692, 1.099]
+
+
+def add_animation(gltf, bin_data, name, channels_spec):
+    """
+    channels_spec: list of dicts:
+      {
+        "node": node_idx,
+        "path": "translation" | "rotation",
+        "times": [0.0, 0.5, 1.0],
+        "values": [[...], [...], [...]]
+      }
+    """
+    samplers = []
+    channels = []
+    for ch in channels_spec:
+        times_arr = np.array(ch["times"], dtype=np.float32)
+        vals_arr = np.array(ch["values"], dtype=np.float32)
+        t_acc = add_accessor(gltf, bin_data, times_arr, 5126, "SCALAR")
+        v_type = "VEC3" if ch["path"] == "translation" else "VEC4"
+        v_acc = add_accessor(gltf, bin_data, vals_arr, 5126, v_type)
+        s_idx = len(samplers)
+        samplers.append({"input": t_acc, "interpolation": "LINEAR", "output": v_acc})
+        channels.append(
+            {"sampler": s_idx, "target": {"node": ch["node"], "path": ch["path"]}}
+        )
+
+    if "animations" not in gltf or gltf["animations"] is None:
+        gltf["animations"] = []
+    gltf["animations"].append(
+        {"name": name, "samplers": samplers, "channels": channels}
+    )
+
+
+def main():
+    gltf, bin_data = load_glb(SOURCE_GLB)
+
+    # Identify original meshes:
+    # 3: Joysticks (Node 8 -> child 9)
+    # 4: Buttons   (Node 10 -> child 11)
+    # 5: Triggers  (Node 12 -> child 13)
+    node_Specs = {
+        3: ("Joysticks", 8, classify_joystick),
+        4: ("Buttons", 10, classify_button),
+        5: ("Triggers", 12, classify_trigger),
+    }
+
+    created_nodes = {}  # name -> (node_idx, pivot, motion)
+
+    for mesh_idx, (group_name, group_node_idx, classifier) in node_Specs.items():
+        orig_mesh = gltf["meshes"][mesh_idx]
+        orig_prim = orig_mesh["primitives"][0]
+        pos = read_accessor(gltf, bin_data, orig_prim["attributes"]["POSITION"])
+        indices = read_accessor(gltf, bin_data, orig_prim["indices"])
+        comps = get_connected_components(pos, indices)
+
+        group_children = []
+        for vert_indices, tris in comps:
+            c_pos = pos[vert_indices]
+            center = (c_pos.min(axis=0) + c_pos.max(axis=0)) / 2.0
+            if group_name == "Triggers":
+                part_name, pivot, motion = classifier(center, len(vert_indices))
+            elif group_name == "Joysticks":
+                part_name, pivot = classifier(center)
+                motion = {"type": "joystick"}
+            else:
+                part_name, pivot, motion = classifier(center)
+
+            assert part_name not in created_nodes, f"Duplicate part name: {part_name}"
+
+            new_prim = create_submesh_primitive(
+                gltf, bin_data, orig_prim, vert_indices, tris, pivot
+            )
+            new_mesh_idx = len(gltf["meshes"])
+            gltf["meshes"].append({"name": part_name, "primitives": [new_prim]})
+
+            new_node_idx = len(gltf["nodes"])
+            gltf["nodes"].append(
+                {
+                    "name": part_name,
+                    "mesh": new_mesh_idx,
+                    "translation": [round(float(x), 4) for x in pivot],
+                    "rotation": [0.0, 0.0, 0.0, 1.0],
+                }
+            )
+            group_children.append(new_node_idx)
+            created_nodes[part_name] = (new_node_idx, pivot, motion)
+            print(
+                f"Created node {new_node_idx:2d}: {part_name:18s} pivot={np.round(pivot, 3)} verts={len(vert_indices)}"
+            )
+
+        # Replace group node's children with the newly split nodes
+        gltf["nodes"][group_node_idx]["children"] = sorted(
+            group_children, key=lambda idx: gltf["nodes"][idx]["name"]
+        )
+
+    # Create glTF AnimationClips for every movable input
+    gltf["animations"] = []
+
+    for part_name, (node_idx, pivot, motion) in sorted(created_nodes.items()):
+        if motion is None:
+            continue
+        p0 = [round(float(x), 4) for x in pivot]
+        if motion["type"] == "translate":
+            dx, dy, dz = motion["delta"]
+            p1 = [round(p0[0] + dx, 4), round(p0[1] + dy, 4), round(p0[2] + dz, 4)]
+            add_animation(
+                gltf,
+                bin_data,
+                f"{part_name}_Press",
+                [
+                    {
+                        "node": node_idx,
+                        "path": "translation",
+                        "times": [0.0, 0.5, 1.0],
+                        "values": [p0, p1, p0],
+                    }
+                ],
+            )
+        elif motion["type"] == "rotate":
+            q0 = [0.0, 0.0, 0.0, 1.0]
+            q1 = quat_from_axis_angle(motion["axis"], math.radians(motion["angle_deg"]))
+            add_animation(
+                gltf,
+                bin_data,
+                f"{part_name}_Press",
+                [
+                    {
+                        "node": node_idx,
+                        "path": "rotation",
+                        "times": [0.0, 0.5, 1.0],
+                        "values": [q0, q1, q0],
+                    }
+                ],
+            )
+        elif motion["type"] == "joystick":
+            # 1. Click (L3 / R3 press down along -Z: -0.175 units, half of previous -0.35)
+            p_click = [p0[0], p0[1], round(p0[2] - 0.175, 4)]
+            click_label = "L3" if "Left" in part_name else "R3"
+            add_animation(
+                gltf,
+                bin_data,
+                f"{part_name}_Click_{click_label}",
+                [
+                    {
+                        "node": node_idx,
+                        "path": "translation",
+                        "times": [0.0, 0.5, 1.0],
+                        "values": [p0, p_click, p0],
+                    }
+                ],
+            )
+            # 2. Tilt X (Left -> Right -> Center): max 13 deg to prevent clipping at edges
+            q0 = [0.0, 0.0, 0.0, 1.0]
+            q_left = quat_from_axis_angle([0.0, 1.0, 0.0], math.radians(-13.0))
+            q_right = quat_from_axis_angle([0.0, 1.0, 0.0], math.radians(13.0))
+            add_animation(
+                gltf,
+                bin_data,
+                f"{part_name}_Tilt_X",
+                [
+                    {
+                        "node": node_idx,
+                        "path": "rotation",
+                        "times": [0.0, 0.25, 0.75, 1.0],
+                        "values": [q0, q_left, q_right, q0],
+                    }
+                ],
+            )
+            # 3. Tilt Y (Up -> Down -> Center): max 13 deg to prevent clipping at edges
+            q_up = quat_from_axis_angle([1.0, 0.0, 0.0], math.radians(-13.0))
+            q_down = quat_from_axis_angle([1.0, 0.0, 0.0], math.radians(13.0))
+            add_animation(
+                gltf,
+                bin_data,
+                f"{part_name}_Tilt_Y",
+                [
+                    {
+                        "node": node_idx,
+                        "path": "rotation",
+                        "times": [0.0, 0.25, 0.75, 1.0],
+                        "values": [q0, q_up, q_down, q0],
+                    }
+                ],
+            )
+
+    print(f"Total animations created: {len(gltf['animations'])}")
+
+    # Update buffer 0 byteLength
+    while len(bin_data) % 4 != 0:
+        bin_data.append(0)
+    gltf["buffers"][0]["byteLength"] = len(bin_data)
+
+    json_bytes = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
+    while len(json_bytes) % 4 != 0:
+        json_bytes += b" "
+
+    total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_data)
+    with open(OUTPUT_GLB, "wb") as f:
+        f.write(struct.pack("<4sII", b"glTF", 2, total_len))
+        f.write(struct.pack("<I4s", len(json_bytes), b"JSON"))
+        f.write(json_bytes)
+        f.write(struct.pack("<I4s", len(bin_data), b"BIN\x00"))
+        f.write(bin_data)
+
+    print(f"Successfully wrote {OUTPUT_GLB} ({total_len / (1024 * 1024):.2f} MB)")
+
+
+if __name__ == "__main__":
+    main()

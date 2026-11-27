@@ -182,10 +182,11 @@ def quat_from_axis_angle(axis, angle_rad):
 def classify_button(center):
     x, y, z = center
     if abs(x) < 1.0 and y < 10.0:
+        # PS button sits on an angled bezel (normal ~ [0, -0.284, 0.959]), reduced travel
         return (
             "Button_PS",
             [0.0, 8.508, 2.021],
-            {"type": "translate", "delta": [0.0, 0.0, -0.30]},
+            {"type": "translate", "delta": [0.0, 0.04, -0.14]},
         )
     if x < -5.0 and y > 15.5:
         return (
@@ -257,10 +258,10 @@ def classify_trigger(center, num_verts):
     side = "L" if x < 0 else "R"
     sign = -1.0 if x < 0 else 1.0
     if num_verts > 1000:
-        # L2 / R2 analog trigger hinged at upper-inner lip
+        # L2 / R2 analog trigger hinged at upper-inner lip (~33% more travel: -27 deg)
         name = f"Trigger_{side}2"
-        pivot = [sign * 9.304, 17.600, -1.350]
-        motion = {"type": "rotate", "axis": [1.0, 0.0, 0.0], "angle_deg": -20.0}
+        pivot = [sign * 9.304, 16.800, -1.550]
+        motion = {"type": "rotate", "axis": [1.0, 0.0, 0.0], "angle_deg": -27.0}
         return name, pivot, motion
     elif z > 0.0:
         # L1 / R1 shoulder bumper
@@ -282,6 +283,10 @@ def classify_joystick(center):
         return "Stick_Left", [-4.889, 8.692, 1.099]
     else:
         return "Stick_Right", [4.889, 8.692, 1.099]
+
+
+def classify_touchpad(center):
+    return "Touchpad", [0.0, 14.701, 2.043]
 
 
 def add_animation(gltf, bin_data, name, channels_spec):
@@ -319,10 +324,12 @@ def main():
     gltf, bin_data = load_glb(SOURCE_GLB)
 
     # Identify original meshes:
+    # 2: Touch_pad (Node 6 -> child 7)
     # 3: Joysticks (Node 8 -> child 9)
     # 4: Buttons   (Node 10 -> child 11)
     # 5: Triggers  (Node 12 -> child 13)
     node_Specs = {
+        2: ("Touch_pad", 6, classify_touchpad),
         3: ("Joysticks", 8, classify_joystick),
         4: ("Buttons", 10, classify_button),
         5: ("Triggers", 12, classify_trigger),
@@ -346,6 +353,9 @@ def main():
             elif group_name == "Joysticks":
                 part_name, pivot = classifier(center)
                 motion = {"type": "joystick"}
+            elif group_name == "Touch_pad":
+                part_name, pivot = classifier(center)
+                motion = {"type": "touchpad", "delta": [0.0, 0.0, -0.18]}
             else:
                 part_name, pivot, motion = classifier(center)
 
@@ -384,7 +394,7 @@ def main():
         if motion is None:
             continue
         p0 = [round(float(x), 4) for x in pivot]
-        if motion["type"] == "translate":
+        if motion["type"] in ("translate", "touchpad"):
             dx, dy, dz = motion["delta"]
             p1 = [round(p0[0] + dx, 4), round(p0[1] + dy, 4), round(p0[2] + dz, 4)]
             add_animation(
@@ -417,7 +427,7 @@ def main():
                 ],
             )
         elif motion["type"] == "joystick":
-            # 1. Click (L3 / R3 press down along -Z: -0.175 units, half of previous -0.35)
+            # 1. Click (L3 / R3 press down along -Z: -0.175 units)
             p_click = [p0[0], p0[1], round(p0[2] - 0.175, 4)]
             click_label = "L3" if "Left" in part_name else "R3"
             add_animation(
@@ -433,10 +443,10 @@ def main():
                     }
                 ],
             )
-            # 2. Tilt X (Left -> Right -> Center): max 13 deg to prevent clipping at edges
+            # 2. Tilt X (Left -> Right -> Center): 20 deg per axis
             q0 = [0.0, 0.0, 0.0, 1.0]
-            q_left = quat_from_axis_angle([0.0, 1.0, 0.0], math.radians(-13.0))
-            q_right = quat_from_axis_angle([0.0, 1.0, 0.0], math.radians(13.0))
+            q_left = quat_from_axis_angle([0.0, 1.0, 0.0], math.radians(-20.0))
+            q_right = quat_from_axis_angle([0.0, 1.0, 0.0], math.radians(20.0))
             add_animation(
                 gltf,
                 bin_data,
@@ -450,9 +460,9 @@ def main():
                     }
                 ],
             )
-            # 3. Tilt Y (Up -> Down -> Center): max 13 deg to prevent clipping at edges
-            q_up = quat_from_axis_angle([1.0, 0.0, 0.0], math.radians(-13.0))
-            q_down = quat_from_axis_angle([1.0, 0.0, 0.0], math.radians(13.0))
+            # 3. Tilt Y (Up -> Down -> Center): 20 deg per axis
+            q_up = quat_from_axis_angle([1.0, 0.0, 0.0], math.radians(-20.0))
+            q_down = quat_from_axis_angle([1.0, 0.0, 0.0], math.radians(20.0))
             add_animation(
                 gltf,
                 bin_data,

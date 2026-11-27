@@ -355,7 +355,7 @@ def main():
                 motion = {"type": "joystick"}
             elif group_name == "Touch_pad":
                 part_name, pivot = classifier(center)
-                motion = {"type": "touchpad", "delta": [0.0, 0.0, -0.18]}
+                motion = {"type": "touchpad", "delta": [0.0, 0.0, -0.06]}
             else:
                 part_name, pivot, motion = classifier(center)
 

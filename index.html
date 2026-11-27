@@ -541,7 +541,7 @@
     // L3 / R3 vertical travel (-0.175)
     const STICK_CLICK_DZ = -0.175;
     // Touchpad click vertical travel & max inclination angle when touched
-    const TOUCHPAD_CLICK_DZ = -0.18;
+    const TOUCHPAD_CLICK_DZ = -0.06;
     const MAX_TOUCHPAD_TILT = THREE.MathUtils.degToRad(2.2);
 
     const nodes = {};
@@ -776,14 +776,42 @@
           clicked3DInput = "Touchpad_Click";
           targetState.Touchpad_Click = 1;
           targetState.Touchpad_Touched = 1;
-          // Compute normalized [-1..1] touch coordinates from the 3D hit point on the touchpad
-          // Touchpad X spans [-5.23, 5.23], front Y surface spans [11.76, 17.65]
-          const localPt = hit.point;
-          targetState.Touchpad_X = Math.max(-1, Math.min(1, localPt.x / 5.0));
-          targetState.Touchpad_Y = Math.max(-1, Math.min(1, (localPt.y - 14.701) / 2.8));
+          updateTouchpadFromHitPoint(hit.point);
           controls.enabled = false;
           syncUIFromState();
         }
+      }
+    });
+
+    const touchpadPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -2.95);
+    const planeIntersectPt = new THREE.Vector3();
+
+    function updateTouchpadFromHitPoint(pt) {
+      // Touchpad X spans [-5.23, 5.23], front Y surface spans [11.76, 17.65]
+      targetState.Touchpad_X = Math.max(-1, Math.min(1, pt.x / 5.0));
+      targetState.Touchpad_Y = Math.max(-1, Math.min(1, (pt.y - 14.701) / 2.8));
+    }
+
+    window.addEventListener("pointermove", (e) => {
+      if (clicked3DInput !== "Touchpad_Click") return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const tpMesh = nodes["Touchpad"];
+      if (tpMesh) {
+        const hits = raycaster.intersectObject(tpMesh, true);
+        if (hits.length > 0) {
+          updateTouchpadFromHitPoint(hits[0].point);
+          syncUIFromState();
+          return;
+        }
+      }
+      // Fallback if mouse drags slightly outside the touchpad mesh bounds while still holding click
+      if (raycaster.ray.intersectPlane(touchpadPlane, planeIntersectPt)) {
+        updateTouchpadFromHitPoint(planeIntersectPt);
+        syncUIFromState();
       }
     });
 

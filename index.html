@@ -528,10 +528,10 @@
       DPad_Right: [0, 0, -0.32],
       // PS button sits on an angled bezel; gentler travel so it doesn't sink below the top rim
       Button_PS: [0, 0.04, -0.14],
-      Button_Share: [0, 0.033, -0.25],
-      Button_Options: [0, 0.033, -0.25],
-      Bumper_L1: [0, -0.25, -0.10],
-      Bumper_R1: [0, -0.25, -0.10],
+      Button_Share: [0, 0.011, -0.08],
+      Button_Options: [0, 0.011, -0.08],
+      Bumper_L1: [0, -0.22, 0.0],
+      Bumper_R1: [0, -0.22, 0.0],
     };
 
     // ~33% more trigger travel (-27 degrees instead of -20 degrees)
@@ -542,7 +542,7 @@
     const STICK_CLICK_DZ = -0.175;
     // Touchpad click vertical travel & max inclination angle when touched
     const TOUCHPAD_CLICK_DZ = -0.06;
-    const MAX_TOUCHPAD_TILT = THREE.MathUtils.degToRad(2.2);
+    const MAX_TOUCHPAD_TILT = THREE.MathUtils.degToRad(0.7);
 
     const nodes = {};
     const restPos = {};

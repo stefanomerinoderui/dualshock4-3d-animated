@@ -192,13 +192,13 @@ def classify_button(center):
         return (
             "Button_Share",
             [-6.248, 16.011, 2.901],
-            {"type": "translate", "delta": [0.0, 0.033, -0.25]},
+            {"type": "translate", "delta": [0.0, 0.011, -0.08]},
         )
     if x > 5.0 and x < 7.0 and y > 15.5:
         return (
             "Button_Options",
             [6.248, 16.011, 2.901],
-            {"type": "translate", "delta": [0.0, 0.033, -0.25]},
+            {"type": "translate", "delta": [0.0, 0.011, -0.08]},
         )
     # D-Pad (left side, center around X=-9.608, Y=12.933)
     if x < -10.3:
@@ -267,7 +267,7 @@ def classify_trigger(center, num_verts):
         # L1 / R1 shoulder bumper
         name = f"Bumper_{side}1"
         pivot = [sign * 9.363, 18.213, 0.989]
-        motion = {"type": "translate", "delta": [0.0, -0.25, -0.10]}
+        motion = {"type": "translate", "delta": [0.0, -0.22, 0.0]}
         return name, pivot, motion
     else:
         # Static divider strip between L1/R1 and L2/R2

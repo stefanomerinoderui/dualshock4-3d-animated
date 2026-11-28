@@ -522,10 +522,6 @@
       Button_Circle: [0, 0, -0.32],
       Button_Square: [0, 0, -0.32],
       Button_Triangle: [0, 0, -0.32],
-      DPad_Up: [0, 0, -0.32],
-      DPad_Down: [0, 0, -0.32],
-      DPad_Left: [0, 0, -0.32],
-      DPad_Right: [0, 0, -0.32],
       // PS button sits on an angled bezel; gentler travel so it doesn't sink below the top rim
       Button_PS: [0, 0.04, -0.14],
       Button_Share: [0, 0.011, -0.08],
@@ -533,6 +529,11 @@
       Bumper_L1: [0, -0.22, 0.0],
       Bumper_R1: [0, -0.22, 0.0],
     };
+
+    // Unified D-Pad motion parameters (rotates and shifts slightly toward the pressed direction, keeping cap outside shell)
+    const MAX_DPAD_TILT = THREE.MathUtils.degToRad(3.5);
+    const DPAD_SHIFT_XY = 0.03;
+    const DPAD_PRESS_DZ = -0.04;
 
     // ~33% more trigger travel (-27 degrees instead of -20 degrees)
     const MAX_TRIGGER_ANGLE = THREE.MathUtils.degToRad(-27);
@@ -738,7 +739,7 @@
       });
     });
 
-    // Raycasting: click directly on 3D buttons/triggers/touchpad on the controller
+    // Raycasting: click directly on 3D buttons/triggers/touchpad/dpad on the controller
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let clicked3DInput = null;
@@ -757,6 +758,19 @@
           stopClipIfRunning();
           clicked3DInput = hitName;
           targetState[hitName] = 1;
+          controls.enabled = false;
+          syncUIFromState();
+        } else if (hitName === "DPad") {
+          stopClipIfRunning();
+          // DPad center is at (-9.608, 12.933)
+          const dx = hit.point.x - (-9.608);
+          const dy = hit.point.y - 12.933;
+          if (Math.abs(dx) > Math.abs(dy)) {
+            clicked3DInput = dx > 0 ? "DPad_Right" : "DPad_Left";
+          } else {
+            clicked3DInput = dy > 0 ? "DPad_Up" : "DPad_Down";
+          }
+          targetState[clicked3DInput] = 1;
           controls.enabled = false;
           syncUIFromState();
         } else if (hitName === "Stick_Left") {
@@ -1156,6 +1170,22 @@
               rPos.z + delta[2] * v
             );
           }
+        }
+
+        // Apply unified D-Pad rotation and slight translation toward the pressed direction
+        const dpadNode = nodes["DPad"];
+        const dpadRestPos = restPos["DPad"];
+        if (dpadNode && dpadRestPos) {
+          const dpadX = inputState.DPad_Right - inputState.DPad_Left;
+          const dpadY = inputState.DPad_Up - inputState.DPad_Down;
+          const dpadPress = Math.min(1, Math.hypot(dpadX, dpadY));
+          dpadNode.position.set(
+            dpadRestPos.x + dpadX * DPAD_SHIFT_XY,
+            dpadRestPos.y + dpadY * DPAD_SHIFT_XY,
+            dpadRestPos.z + DPAD_PRESS_DZ * dpadPress
+          );
+          eulerTmp.set(-dpadY * MAX_DPAD_TILT, dpadX * MAX_DPAD_TILT, 0, "XYZ");
+          dpadNode.quaternion.setFromEuler(eulerTmp);
         }
 
         // Apply rotations to L2 and R2 triggers

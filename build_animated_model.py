@@ -200,30 +200,12 @@ def classify_button(center):
             [6.248, 16.011, 2.901],
             {"type": "translate", "delta": [0.0, 0.011, -0.08]},
         )
-    # D-Pad (left side, center around X=-9.608, Y=12.933)
-    if x < -10.3:
+    # Unified D-Pad (all 4 directional caps merged into a single rocking piece)
+    if x < -7.0 and y < 15.5:
         return (
-            "DPad_Left",
-            [-11.033, 12.933, 3.311],
-            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
-        )
-    if x < -7.0 and x > -9.0:
-        return (
-            "DPad_Right",
-            [-8.184, 12.933, 3.311],
-            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
-        )
-    if x < -9.0 and y < 12.2:
-        return (
-            "DPad_Down",
-            [-9.608, 11.508, 3.311],
-            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
-        )
-    if x < -9.0 and y > 13.5:
-        return (
-            "DPad_Up",
-            [-9.608, 14.357, 3.311],
-            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+            "DPad",
+            [-9.608, 12.933, 2.986],
+            {"type": "dpad"},
         )
     # Face buttons (right side, center around X=9.612, Y=12.932)
     if x > 6.5 and x < 8.5:
@@ -258,13 +240,13 @@ def classify_trigger(center, num_verts):
     side = "L" if x < 0 else "R"
     sign = -1.0 if x < 0 else 1.0
     if num_verts > 1000:
-        # L2 / R2 analog trigger hinged at upper-inner lip (~33% more travel: -27 deg)
+        # L2 / R2 analog trigger hinged deeper inside housing
         name = f"Trigger_{side}2"
         pivot = [sign * 9.304, 16.800, -1.550]
         motion = {"type": "rotate", "axis": [1.0, 0.0, 0.0], "angle_deg": -27.0}
         return name, pivot, motion
     elif z > 0.0:
-        # L1 / R1 shoulder bumper
+        # L1 / R1 shoulder bumper pressing straight inward
         name = f"Bumper_{side}1"
         pivot = [sign * 9.363, 18.213, 0.989]
         motion = {"type": "translate", "delta": [0.0, -0.22, 0.0]}
@@ -344,7 +326,8 @@ def main():
         indices = read_accessor(gltf, bin_data, orig_prim["indices"])
         comps = get_connected_components(pos, indices)
 
-        group_children = []
+        # Group components by their classified part_name (so all 4 D-Pad caps merge into a single DPad mesh)
+        grouped_parts = {}
         for vert_indices, tris in comps:
             c_pos = pos[vert_indices]
             center = (c_pos.min(axis=0) + c_pos.max(axis=0)) / 2.0
@@ -359,10 +342,25 @@ def main():
             else:
                 part_name, pivot, motion = classifier(center)
 
+            if part_name not in grouped_parts:
+                grouped_parts[part_name] = {
+                    "pivot": pivot,
+                    "motion": motion,
+                    "tris_list": [],
+                }
+            grouped_parts[part_name]["tris_list"].append(tris)
+
+        group_children = []
+        for part_name, info in grouped_parts.items():
+            pivot = info["pivot"]
+            motion = info["motion"]
+            merged_tris = np.vstack(info["tris_list"])
+            merged_verts = np.unique(merged_tris)
+
             assert part_name not in created_nodes, f"Duplicate part name: {part_name}"
 
             new_prim = create_submesh_primitive(
-                gltf, bin_data, orig_prim, vert_indices, tris, pivot
+                gltf, bin_data, orig_prim, merged_verts, merged_tris, pivot
             )
             new_mesh_idx = len(gltf["meshes"])
             gltf["meshes"].append({"name": part_name, "primitives": [new_prim]})
@@ -379,7 +377,7 @@ def main():
             group_children.append(new_node_idx)
             created_nodes[part_name] = (new_node_idx, pivot, motion)
             print(
-                f"Created node {new_node_idx:2d}: {part_name:18s} pivot={np.round(pivot, 3)} verts={len(vert_indices)}"
+                f"Created node {new_node_idx:2d}: {part_name:18s} pivot={np.round(pivot, 3)} verts={len(merged_verts)}"
             )
 
         # Replace group node's children with the newly split nodes
@@ -426,6 +424,45 @@ def main():
                     }
                 ],
             )
+        elif motion["type"] == "dpad":
+            # Unified D-Pad tilts toward the pressed direction (3.5 deg) and shifts slightly
+            # in that direction (+/-0.03 XY, -0.04 Z) while staying above the front shell surface.
+            q0 = [0.0, 0.0, 0.0, 1.0]
+            tilt_rad = math.radians(3.5)
+            d_xy = 0.03
+            d_z = -0.04
+            dpad_dirs = [
+                ("Up", [1.0, 0.0, 0.0], -tilt_rad, [0.0, d_xy, d_z]),
+                ("Down", [1.0, 0.0, 0.0], tilt_rad, [0.0, -d_xy, d_z]),
+                ("Left", [0.0, 1.0, 0.0], -tilt_rad, [-d_xy, 0.0, d_z]),
+                ("Right", [0.0, 1.0, 0.0], tilt_rad, [d_xy, 0.0, d_z]),
+            ]
+            for dir_name, axis, angle, delta in dpad_dirs:
+                p1 = [
+                    round(p0[0] + delta[0], 4),
+                    round(p0[1] + delta[1], 4),
+                    round(p0[2] + delta[2], 4),
+                ]
+                q1 = quat_from_axis_angle(axis, angle)
+                add_animation(
+                    gltf,
+                    bin_data,
+                    f"DPad_{dir_name}_Press",
+                    [
+                        {
+                            "node": node_idx,
+                            "path": "translation",
+                            "times": [0.0, 0.5, 1.0],
+                            "values": [p0, p1, p0],
+                        },
+                        {
+                            "node": node_idx,
+                            "path": "rotation",
+                            "times": [0.0, 0.5, 1.0],
+                            "values": [q0, q1, q0],
+                        },
+                    ],
+                )
         elif motion["type"] == "joystick":
             # 1. Click (L3 / R3 press down along -Z: -0.175 units)
             p_click = [p0[0], p0[1], round(p0[2] - 0.175, 4)]

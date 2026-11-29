@@ -17,13 +17,13 @@ const camera = new THREE.PerspectiveCamera(
   38,
   container.clientWidth / container.clientHeight,
   0.1,
-  200
+  200,
 );
 camera.position.set(0, 10, 34);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setSize(container.clientWidth, container.clientHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.25;
 container.appendChild(renderer.domElement);
@@ -53,56 +53,181 @@ scene.add(rimLight);
 const inputState = { ...INITIAL_INPUT_STATE };
 const targetState = { ...INITIAL_INPUT_STATE };
 
-const nodes = {};
-const restPos = {};
-const restQuat = {};
+const QUALITY_TIERS = {
+  low: {
+    url: "./model/Dualshock_4_animated_low.glb",
+    fileName: "Dualshock_4_animated_low.glb",
+    maxPixelRatio: 1.25,
+  },
+  medium: {
+    url: "./model/Dualshock_4_animated_medium.glb",
+    fileName: "Dualshock_4_animated_medium.glb",
+    maxPixelRatio: 1.75,
+  },
+  high: {
+    url: "./model/Dualshock_4_animated.glb",
+    fileName: "Dualshock_4_animated.glb",
+    maxPixelRatio: 2.0,
+  },
+};
+
+let currentQuality = "low";
+let currentModel = null;
+let loadRequestId = 0;
+
+let nodes = {};
+let restPos = {};
+let restQuat = {};
 let mixer = null;
 let clips = [];
 let activeClipAction = null;
 let demoActive = false;
 
 const loader = new GLTFLoader();
-loader.load(
-  "./model/Dualshock_4_animated.glb",
-  (gltf) => {
-    const model = gltf.scene;
-    scene.add(model);
+const qualitySelect = document.getElementById("quality-select");
+const qualityButtons = document.querySelectorAll(".quality-btn[data-quality]");
 
-    model.traverse((child) => {
-      if (child.name) {
-        nodes[child.name] = child;
-        restPos[child.name] = child.position.clone();
-        restQuat[child.name] = child.quaternion.clone();
-      }
-    });
+function disposeModelResources(root) {
+  if (!root) return;
+  const disposedTextures = new Set();
+  const disposedMaterials = new Set();
 
-    mixer = new THREE.AnimationMixer(model);
-    clips = gltf.animations || [];
-    const clipSelect = document.getElementById("clip-select");
-    clips.forEach((clip, idx) => {
-      const opt = document.createElement("option");
-      opt.value = idx;
-      opt.textContent = `${clip.name} (${clip.duration.toFixed(1)}s)`;
-      clipSelect.appendChild(opt);
-    });
-
-    loadingOverlay.style.opacity = "0";
-    setTimeout(() => (loadingOverlay.style.display = "none"), 300);
-    window.__DS4_READY = true;
-    window.__DS4_NODES = Object.keys(nodes);
-    window.__DS4_CLIPS = clips.map((c) => c.name);
-  },
-  (xhr) => {
-    if (xhr.total) {
-      const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
-      loadingText.textContent = `Loading Dualshock_4_animated.glb... ${pct}%`;
+  root.traverse((obj) => {
+    if (obj.geometry) {
+      obj.geometry.dispose();
     }
-  },
-  (err) => {
-    console.error("Failed to load GLB:", err);
-    loadingText.textContent = "Error loading model. Check console.";
+    if (obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (!mat || disposedMaterials.has(mat)) continue;
+        disposedMaterials.add(mat);
+        for (const val of Object.values(mat)) {
+          if (val && val.isTexture && !disposedTextures.has(val)) {
+            disposedTextures.add(val);
+            val.dispose();
+          }
+        }
+        mat.dispose();
+      }
+    }
+  });
+}
+
+function updateQualityUI(tier) {
+  if (qualitySelect) qualitySelect.value = tier;
+  qualityButtons.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.quality === tier);
+  });
+}
+
+function loadModelQuality(tier, forceReload = false) {
+  const spec = QUALITY_TIERS[tier];
+  if (!spec) return;
+  if (!forceReload && tier === currentQuality && currentModel) return;
+
+  currentQuality = tier;
+  updateQualityUI(tier);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, spec.maxPixelRatio));
+
+  const reqId = ++loadRequestId;
+  stopClipIfRunning();
+
+  // Dispose previous model & GPU textures before loading new tier to keep RAM usage minimal
+  if (currentModel) {
+    if (mixer) {
+      mixer.stopAllAction();
+      mixer.uncacheRoot(currentModel);
+      mixer = null;
+    }
+    scene.remove(currentModel);
+    disposeModelResources(currentModel);
+    renderer.renderLists.dispose();
+    currentModel = null;
+    nodes = {};
+    restPos = {};
+    restQuat = {};
   }
-);
+
+  loadingOverlay.style.display = "flex";
+  loadingOverlay.style.opacity = "1";
+  loadingText.textContent = `Loading ${spec.fileName}...`;
+
+  loader.load(
+    spec.url,
+    (gltf) => {
+      if (reqId !== loadRequestId) {
+        disposeModelResources(gltf.scene);
+        return;
+      }
+
+      currentModel = gltf.scene;
+      scene.add(currentModel);
+
+      nodes = {};
+      restPos = {};
+      restQuat = {};
+      currentModel.traverse((child) => {
+        if (child.name) {
+          nodes[child.name] = child;
+          restPos[child.name] = child.position.clone();
+          restQuat[child.name] = child.quaternion.clone();
+        }
+      });
+
+      mixer = new THREE.AnimationMixer(currentModel);
+      clips = gltf.animations || [];
+      const clipSelect = document.getElementById("clip-select");
+      clipSelect.innerHTML = `<option value="">-- Embedded glTF AnimationClips (${clips.length}) --</option>`;
+      clips.forEach((clip, idx) => {
+        const opt = document.createElement("option");
+        opt.value = idx;
+        opt.textContent = `${clip.name} (${clip.duration.toFixed(1)}s)`;
+        clipSelect.appendChild(opt);
+      });
+
+      // Immediately apply current input state so button positions are preserved across quality switches
+      updateProceduralAnimations(inputState, targetState, nodes, restPos, 0.1);
+
+      loadingOverlay.style.opacity = "0";
+      setTimeout(() => {
+        if (reqId === loadRequestId) {
+          loadingOverlay.style.display = "none";
+        }
+      }, 300);
+
+      window.__DS4_READY = true;
+      window.__DS4_QUALITY = currentQuality;
+      window.__DS4_NODES = Object.keys(nodes);
+      window.__DS4_CLIPS = clips.map((c) => c.name);
+    },
+    (xhr) => {
+      if (reqId !== loadRequestId) return;
+      if (xhr.total) {
+        const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
+        loadingText.textContent = `Loading ${spec.fileName}... ${pct}%`;
+      }
+    },
+    (err) => {
+      if (reqId !== loadRequestId) return;
+      console.error("Failed to load GLB:", err);
+      loadingText.textContent = "Error loading model. Check console.";
+    },
+  );
+}
+
+if (qualitySelect) {
+  qualitySelect.addEventListener("change", (e) => {
+    loadModelQuality(e.target.value);
+  });
+}
+qualityButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    loadModelQuality(btn.dataset.quality);
+  });
+});
+
+// Start with minimum quality ("low": 512px textures, ~4.4 MB file, ~25 MB texture RAM)
+loadModelQuality("low", true);
 
 // UI button bindings (multiple buttons can share a data-input key)
 const uiButtons = {};
@@ -140,7 +265,13 @@ tpF2ToggleBtn.addEventListener("click", () => {
 });
 
 // Sliders
-const bindSlider = (id, valId, stateKey, isPercent = false, onInputExtra = null) => {
+const bindSlider = (
+  id,
+  valId,
+  stateKey,
+  isPercent = false,
+  onInputExtra = null,
+) => {
   const el = document.getElementById(id);
   const valEl = document.getElementById(valId);
   el.addEventListener("input", () => {
@@ -160,22 +291,46 @@ const sliders = {
   Stick_Left_Y: bindSlider("slider-LY", "val-LY", "Stick_Left_Y", false),
   Stick_Right_X: bindSlider("slider-RX", "val-RX", "Stick_Right_X", false),
   Stick_Right_Y: bindSlider("slider-RY", "val-RY", "Stick_Right_Y", false),
-  Touchpad_F1_X: bindSlider("slider-TP1X", "val-TP1X", "Touchpad_F1_X", false, () => {
-    targetState.Touchpad_F1_Active = 1;
-    syncUIFromState();
-  }),
-  Touchpad_F1_Y: bindSlider("slider-TP1Y", "val-TP1Y", "Touchpad_F1_Y", false, () => {
-    targetState.Touchpad_F1_Active = 1;
-    syncUIFromState();
-  }),
-  Touchpad_F2_X: bindSlider("slider-TP2X", "val-TP2X", "Touchpad_F2_X", false, () => {
-    targetState.Touchpad_F2_Active = 1;
-    syncUIFromState();
-  }),
-  Touchpad_F2_Y: bindSlider("slider-TP2Y", "val-TP2Y", "Touchpad_F2_Y", false, () => {
-    targetState.Touchpad_F2_Active = 1;
-    syncUIFromState();
-  }),
+  Touchpad_F1_X: bindSlider(
+    "slider-TP1X",
+    "val-TP1X",
+    "Touchpad_F1_X",
+    false,
+    () => {
+      targetState.Touchpad_F1_Active = 1;
+      syncUIFromState();
+    },
+  ),
+  Touchpad_F1_Y: bindSlider(
+    "slider-TP1Y",
+    "val-TP1Y",
+    "Touchpad_F1_Y",
+    false,
+    () => {
+      targetState.Touchpad_F1_Active = 1;
+      syncUIFromState();
+    },
+  ),
+  Touchpad_F2_X: bindSlider(
+    "slider-TP2X",
+    "val-TP2X",
+    "Touchpad_F2_X",
+    false,
+    () => {
+      targetState.Touchpad_F2_Active = 1;
+      syncUIFromState();
+    },
+  ),
+  Touchpad_F2_Y: bindSlider(
+    "slider-TP2Y",
+    "val-TP2Y",
+    "Touchpad_F2_Y",
+    false,
+    () => {
+      targetState.Touchpad_F2_Active = 1;
+      syncUIFromState();
+    },
+  ),
 };
 
 function syncUIFromState() {
@@ -202,19 +357,25 @@ function syncUIFromState() {
   sliders.Stick_Left_Y.valEl.textContent = targetState.Stick_Left_Y.toFixed(2);
 
   sliders.Stick_Right_X.el.value = targetState.Stick_Right_X;
-  sliders.Stick_Right_X.valEl.textContent = targetState.Stick_Right_X.toFixed(2);
+  sliders.Stick_Right_X.valEl.textContent =
+    targetState.Stick_Right_X.toFixed(2);
   sliders.Stick_Right_Y.el.value = targetState.Stick_Right_Y;
-  sliders.Stick_Right_Y.valEl.textContent = targetState.Stick_Right_Y.toFixed(2);
+  sliders.Stick_Right_Y.valEl.textContent =
+    targetState.Stick_Right_Y.toFixed(2);
 
   sliders.Touchpad_F1_X.el.value = targetState.Touchpad_F1_X;
-  sliders.Touchpad_F1_X.valEl.textContent = targetState.Touchpad_F1_X.toFixed(2);
+  sliders.Touchpad_F1_X.valEl.textContent =
+    targetState.Touchpad_F1_X.toFixed(2);
   sliders.Touchpad_F1_Y.el.value = targetState.Touchpad_F1_Y;
-  sliders.Touchpad_F1_Y.valEl.textContent = targetState.Touchpad_F1_Y.toFixed(2);
+  sliders.Touchpad_F1_Y.valEl.textContent =
+    targetState.Touchpad_F1_Y.toFixed(2);
 
   sliders.Touchpad_F2_X.el.value = targetState.Touchpad_F2_X;
-  sliders.Touchpad_F2_X.valEl.textContent = targetState.Touchpad_F2_X.toFixed(2);
+  sliders.Touchpad_F2_X.valEl.textContent =
+    targetState.Touchpad_F2_X.toFixed(2);
   sliders.Touchpad_F2_Y.el.value = targetState.Touchpad_F2_Y;
-  sliders.Touchpad_F2_Y.valEl.textContent = targetState.Touchpad_F2_Y.toFixed(2);
+  sliders.Touchpad_F2_Y.valEl.textContent =
+    targetState.Touchpad_F2_Y.toFixed(2);
 }
 
 function stopClipIfRunning() {
@@ -296,7 +457,7 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     } else if (hitName === "DPad") {
       stopClipIfRunning();
       // DPad center is at (-9.608, 12.933)
-      const dx = hit.point.x - (-9.608);
+      const dx = hit.point.x - -9.608;
       const dy = hit.point.y - 12.933;
       if (Math.abs(dx) > Math.abs(dy)) {
         clicked3DInput = dx > 0 ? "DPad_Right" : "DPad_Left";
@@ -419,7 +580,7 @@ const DS4_FILTERS = [
   { vendorId: 0x054c, productId: 0x05c4 }, // DualShock 4 v1
   { vendorId: 0x054c, productId: 0x09cc }, // DualShock 4 v2
   { vendorId: 0x054c, productId: 0x0ba0 }, // DualShock 4 USB Wireless Adapter
-  { vendorId: 0x054c },                    // Any Sony HID controller fallback
+  { vendorId: 0x054c }, // Any Sony HID controller fallback
 ];
 
 function normalizeByteAxis(byteVal, deadzone = 0.04) {
@@ -584,7 +745,9 @@ if ("hid" in navigator) {
 
   webhidBtn.addEventListener("click", async () => {
     try {
-      const devices = await navigator.hid.requestDevice({ filters: DS4_FILTERS });
+      const devices = await navigator.hid.requestDevice({
+        filters: DS4_FILTERS,
+      });
       if (devices && devices.length > 0) {
         await attachHidDevice(devices[0]);
       }
@@ -594,7 +757,8 @@ if ("hid" in navigator) {
   });
 } else {
   webhidBtn.disabled = true;
-  webhidBtn.title = "WebHID is not supported in this browser (use Chromium/Chrome/Edge)";
+  webhidBtn.title =
+    "WebHID is not supported in this browser (use Chromium/Chrome/Edge)";
   webhidBtn.textContent = "WebHID Unsupported";
 }
 
@@ -691,5 +855,7 @@ animate();
 window.addEventListener("resize", () => {
   camera.aspect = container.clientWidth / container.clientHeight;
   camera.updateProjectionMatrix();
+  const spec = QUALITY_TIERS[currentQuality] || QUALITY_TIERS.low;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, spec.maxPixelRatio));
   renderer.setSize(container.clientWidth, container.clientHeight);
 });

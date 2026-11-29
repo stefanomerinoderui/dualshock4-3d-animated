@@ -2,24 +2,32 @@
 """
 Splits and rigs the static DualShock 4 GLB model into individually movable
 physical input nodes with accurate local pivot points and embedded glTF
-AnimationClips.
+AnimationClips, and writes three texture-resolution quality variants:
 
-Original model: model/source/Dualshock_4.glb
-Output model:   model/Dualshock_4_animated.glb
+- Low (512x512):    model/Dualshock_4_animated_low.glb    (~22 MB RAM)
+- Medium (1024x1024): model/Dualshock_4_animated_medium.glb (~88 MB RAM)
+- High (4096x4096): model/Dualshock_4_animated.glb        (~1.4 GB RAM)
 """
 
+import copy
+import io
 import json
 import math
 import os
 import struct
 
 import numpy as np
+from PIL import Image
 
 SOURCE_GLB = (
     "/home/stefano/Projects/dualshock4-3d-animated/model/source/Dualshock_4.glb"
 )
-OUTPUT_GLB = (
+OUTPUT_HIGH_GLB = (
     "/home/stefano/Projects/dualshock4-3d-animated/model/Dualshock_4_animated.glb"
+)
+OUTPUT_MEDIUM_GLB = "/home/stefano/Projects/dualshock4-3d-animated/model/Dualshock_4_animated_medium.glb"
+OUTPUT_LOW_GLB = (
+    "/home/stefano/Projects/dualshock4-3d-animated/model/Dualshock_4_animated_low.glb"
 )
 
 DTYPE_MAP = {
@@ -302,6 +310,61 @@ def add_animation(gltf, bin_data, name, channels_spec):
     )
 
 
+def write_glb(path, gltf, bin_data):
+    gltf_out = copy.deepcopy(gltf)
+    bin_out = bytearray(bin_data)
+    while len(bin_out) % 4 != 0:
+        bin_out.append(0)
+    gltf_out["buffers"][0]["byteLength"] = len(bin_out)
+
+    json_bytes = json.dumps(gltf_out, separators=(",", ":")).encode("utf-8")
+    while len(json_bytes) % 4 != 0:
+        json_bytes += b" "
+
+    total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_out)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<4sII", b"glTF", 2, total_len))
+        f.write(struct.pack("<I4s", len(json_bytes), b"JSON"))
+        f.write(json_bytes)
+        f.write(struct.pack("<I4s", len(bin_out), b"BIN\x00"))
+        f.write(bin_out)
+
+    print(f"Successfully wrote {path} ({total_len / (1024 * 1024):.2f} MB)")
+
+
+def export_rescaled_glb(gltf, bin_data, max_dim, out_path):
+    """Repacks the GLB with all embedded images downscaled to max_dim x max_dim."""
+    gltf_copy = copy.deepcopy(gltf)
+    new_bin = bytearray()
+
+    image_bv_indices = set()
+    for img in gltf_copy.get("images", []):
+        if "bufferView" in img:
+            image_bv_indices.add(img["bufferView"])
+
+    for bv_idx, bv in enumerate(gltf_copy["bufferViews"]):
+        old_offset = bv.get("byteOffset", 0)
+        old_len = bv["byteLength"]
+        raw_chunk = bytes(bin_data[old_offset : old_offset + old_len])
+
+        if bv_idx in image_bv_indices and max_dim is not None:
+            with Image.open(io.BytesIO(raw_chunk)) as pil_img:
+                w, h = pil_img.size
+                if w > max_dim or h > max_dim:
+                    pil_resized = pil_img.resize(
+                        (min(w, max_dim), min(h, max_dim)), Image.Resampling.LANCZOS
+                    )
+                    buf = io.BytesIO()
+                    pil_resized.save(buf, format="PNG", optimize=True)
+                    raw_chunk = buf.getvalue()
+
+        new_offset, new_len = append_to_bin(new_bin, raw_chunk, align=4)
+        bv["byteOffset"] = new_offset
+        bv["byteLength"] = new_len
+
+    write_glb(out_path, gltf_copy, new_bin)
+
+
 def main():
     gltf, bin_data = load_glb(SOURCE_GLB)
 
@@ -516,24 +579,10 @@ def main():
 
     print(f"Total animations created: {len(gltf['animations'])}")
 
-    # Update buffer 0 byteLength
-    while len(bin_data) % 4 != 0:
-        bin_data.append(0)
-    gltf["buffers"][0]["byteLength"] = len(bin_data)
-
-    json_bytes = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
-    while len(json_bytes) % 4 != 0:
-        json_bytes += b" "
-
-    total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_data)
-    with open(OUTPUT_GLB, "wb") as f:
-        f.write(struct.pack("<4sII", b"glTF", 2, total_len))
-        f.write(struct.pack("<I4s", len(json_bytes), b"JSON"))
-        f.write(json_bytes)
-        f.write(struct.pack("<I4s", len(bin_data), b"BIN\x00"))
-        f.write(bin_data)
-
-    print(f"Successfully wrote {OUTPUT_GLB} ({total_len / (1024 * 1024):.2f} MB)")
+    # Write High (4K original), Medium (1K), and Low (512px) quality variants
+    write_glb(OUTPUT_HIGH_GLB, gltf, bin_data)
+    export_rescaled_glb(gltf, bin_data, 1024, OUTPUT_MEDIUM_GLB)
+    export_rescaled_glb(gltf, bin_data, 512, OUTPUT_LOW_GLB)
 
 
 if __name__ == "__main__":

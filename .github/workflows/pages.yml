@@ -28,7 +28,7 @@ jobs:
           mkdir -p _site/model _site/js
           cp index.html _site/
           cp -r js/* _site/js/
-          cp model/Dualshock_4_animated.glb _site/model/
+          cp model/Dualshock_4_animated*.glb _site/model/
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

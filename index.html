@@ -1,1258 +1,1722 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DualShock 4 — 3D Animated Input Tester</title>
-  <style>
-    :root {
-      --bg: #0f1219;
-      --panel: rgba(20, 25, 36, 0.88);
-      --border: rgba(255, 255, 255, 0.1);
-      --accent: #3b82f6;
-      --accent-glow: rgba(59, 130, 246, 0.35);
-      --text: #e5e7eb;
-      --muted: #9ca3af;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: radial-gradient(circle at 50% 35%, #1e293b 0%, #090d16 100%);
-      color: var(--text);
-      overflow: hidden;
-      height: 100vh;
-      width: 100vw;
-      display: flex;
-    }
-    #canvas-container {
-      flex: 1;
-      position: relative;
-      height: 100%;
-    }
-    #loading-overlay {
-      position: absolute;
-      inset: 0;
-      background: rgba(9, 13, 22, 0.85);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      z-index: 20;
-      transition: opacity 0.3s ease;
-    }
-    .spinner {
-      width: 42px;
-      height: 42px;
-      border: 3px solid rgba(255, 255, 255, 0.15);
-      border-top-color: var(--accent);
-      border-radius: 50%;
-      animation: spin 0.9s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    #hud-top {
-      position: absolute;
-      top: 16px;
-      left: 16px;
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      z-index: 10;
-      flex-wrap: wrap;
-    }
-    .badge {
-      background: var(--panel);
-      backdrop-filter: blur(10px);
-      border: 1px solid var(--border);
-      padding: 8px 14px;
-      border-radius: 999px;
-      font-size: 13px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #ef4444;
-    }
-    .dot.connected {
-      background: #22c55e;
-      box-shadow: 0 0 8px #22c55e;
-    }
-    .dot.webhid {
-      background: #38bdf8;
-      box-shadow: 0 0 8px #38bdf8;
-    }
-    .cam-btn {
-      background: var(--panel);
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 7px 12px;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 12px;
-      transition: all 0.15s;
-    }
-    .cam-btn:hover {
-      border-color: var(--accent);
-      background: rgba(59, 130, 246, 0.15);
-    }
-    .webhid-btn {
-      background: rgba(56, 189, 248, 0.15);
-      color: #7dd3fc;
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      padding: 7px 14px;
-      border-radius: 999px;
-      cursor: pointer;
-      font-size: 12px;
-      font-weight: 600;
-      transition: all 0.15s;
-    }
-    .webhid-btn:hover {
-      background: rgba(56, 189, 248, 0.28);
-      border-color: #38bdf8;
-    }
-    .webhid-btn.connected {
-      background: rgba(34, 197, 94, 0.2);
-      color: #86efac;
-      border-color: rgba(34, 197, 94, 0.5);
-    }
-
-    #sidebar {
-      width: 390px;
-      height: 100vh;
-      background: var(--panel);
-      backdrop-filter: blur(14px);
-      border-left: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      z-index: 10;
-    }
-    .sidebar-header {
-      padding: 16px 18px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .sidebar-header h1 {
-      font-size: 16px;
-      font-weight: 600;
-    }
-    .sidebar-content {
-      flex: 1;
-      overflow-y: auto;
-      padding: 16px 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-    .section {
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-    }
-    .section-title {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--muted);
-      font-weight: 600;
-    }
-    .btn-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 7px;
-    }
-    .btn-grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 7px;
-    }
-    .ctrl-btn {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 8px 6px;
-      border-radius: 8px;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      user-select: none;
-      text-align: center;
-      transition: all 0.1s;
-    }
-    .ctrl-btn:hover {
-      background: rgba(255, 255, 255, 0.09);
-    }
-    .ctrl-btn.active {
-      background: var(--accent);
-      border-color: #60a5fa;
-      box-shadow: 0 0 12px var(--accent-glow);
-      color: #fff;
-      transform: translateY(1px);
-    }
-    .slider-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 12px;
-    }
-    .slider-row label {
-      width: 90px;
-      color: var(--muted);
-      flex-shrink: 0;
-    }
-    .slider-row input[type="range"] {
-      flex: 1;
-      accent-color: var(--accent);
-    }
-    .slider-row .val {
-      width: 46px;
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      color: var(--text);
-    }
-    .action-row {
-      display: flex;
-      gap: 8px;
-    }
-    .action-btn {
-      flex: 1;
-      background: rgba(59, 130, 246, 0.15);
-      border: 1px solid rgba(59, 130, 246, 0.4);
-      color: #93c5fd;
-      padding: 9px 12px;
-      border-radius: 8px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-    .action-btn:hover {
-      background: rgba(59, 130, 246, 0.28);
-    }
-    .action-btn.active {
-      background: var(--accent);
-      color: #fff;
-    }
-    select {
-      width: 100%;
-      background: rgba(15, 18, 25, 0.9);
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 8px 10px;
-      border-radius: 8px;
-      font-size: 12px;
-    }
-    .hint {
-      font-size: 11px;
-      color: var(--muted);
-      line-height: 1.4;
-    }
-    #attribution-badge {
-      position: absolute;
-      bottom: 16px;
-      left: 16px;
-      z-index: 10;
-      background: var(--panel);
-      backdrop-filter: blur(10px);
-      border: 1px solid var(--border);
-      padding: 8px 14px;
-      border-radius: 10px;
-      font-size: 12px;
-      color: var(--muted);
-      line-height: 1.4;
-    }
-    #attribution-badge a, .sidebar-footer a {
-      color: #60a5fa;
-      text-decoration: none;
-      font-weight: 500;
-    }
-    #attribution-badge a:hover, .sidebar-footer a:hover {
-      text-decoration: underline;
-    }
-    .sidebar-footer {
-      padding: 12px 18px;
-      border-top: 1px solid var(--border);
-      font-size: 11px;
-      color: var(--muted);
-      line-height: 1.45;
-      background: rgba(15, 18, 25, 0.45);
-    }
-  </style>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
-      }
-    }
-  </script>
-</head>
-<body>
-  <div id="canvas-container">
-    <div id="loading-overlay">
-      <div class="spinner"></div>
-      <div id="loading-text">Loading Dualshock_4_animated.glb...</div>
-    </div>
-    <div id="hud-top">
-      <div class="badge">
-        <span class="dot" id="gp-dot"></span>
-        <span id="gp-status">No controller connected</span>
-      </div>
-      <button class="webhid-btn" id="connect-webhid-btn">Connect DualShock 4 (WebHID)</button>
-      <button class="cam-btn" data-cam="front">Front View</button>
-      <button class="cam-btn" data-cam="top">Top / Triggers</button>
-      <button class="cam-btn" data-cam="back">Back / L2 & R2</button>
-      <button class="cam-btn" data-cam="side">Side Profile</button>
-    </div>
-    <div id="attribution-badge">
-      3D Model: <a href="https://sketchfab.com/3d-models/dualshock-4-playstation-controller-e3c2f0dc16524fc19cdde45bad1de1a9" target="_blank" rel="noopener noreferrer">DualShock 4 PlayStation Controller</a> by <a href="https://sketchfab.com/shaielwolf" target="_blank" rel="noopener noreferrer">shaielwolf</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)
-    </div>
-  </div>
-
-  <aside id="sidebar">
-    <div class="sidebar-header">
-      <h1>DualShock 4 Input Rig</h1>
-      <button class="cam-btn" id="reset-all-btn">Reset All</button>
-    </div>
-
-    <div class="sidebar-content">
-      <div class="section">
-        <div class="section-title">Demo & Embedded glTF Animations</div>
-        <div class="action-row">
-          <button class="action-btn" id="demo-loop-btn">Auto Demo Inputs</button>
-          <button class="action-btn" id="play-clip-btn">Play Selected Clip</button>
-        </div>
-        <select id="clip-select">
-          <option value="">-- Embedded glTF AnimationClips (22) --</option>
-        </select>
-        <div class="hint">Connect your DualShock 4 via <b>WebHID</b> (top button) or standard Gamepad API, click directly on any 3D button/touchpad in the viewport, or use the controls below.</div>
-      </div>
-
-      <div class="section">
-        <div class="section-title">Face Buttons</div>
-        <div class="btn-grid">
-          <button class="ctrl-btn" data-input="Button_Cross">✕ Cross</button>
-          <button class="ctrl-btn" data-input="Button_Circle">◯ Circle</button>
-          <button class="ctrl-btn" data-input="Button_Square">▢ Square</button>
-          <button class="ctrl-btn" data-input="Button_Triangle">△ Triangle</button>
-        </div>
-      </div>
-
-      <div class="section">
-        <div class="section-title">D-Pad</div>
-        <div class="btn-grid">
-          <button class="ctrl-btn" data-input="DPad_Up">▲ Up</button>
-          <button class="ctrl-btn" data-input="DPad_Down">▼ Down</button>
-          <button class="ctrl-btn" data-input="DPad_Left">◀ Left</button>
-          <button class="ctrl-btn" data-input="DPad_Right">▶ Right</button>
-        </div>
-      </div>
-
-      <div class="section">
-        <div class="section-title">System & Bumpers</div>
-        <div class="btn-grid">
-          <button class="ctrl-btn" data-input="Button_Share">Share</button>
-          <button class="ctrl-btn" data-input="Button_PS">PS</button>
-          <button class="ctrl-btn" data-input="Button_Options">Options</button>
-          <button class="ctrl-btn" data-input="Touchpad_Click">Touchpad</button>
-        </div>
-        <div class="btn-grid">
-          <button class="ctrl-btn" data-input="Bumper_L1">L1</button>
-          <button class="ctrl-btn" data-input="Bumper_R1">R1</button>
-          <button class="ctrl-btn" data-input="Stick_Left_Click">L3 (Click)</button>
-          <button class="ctrl-btn" data-input="Stick_Right_Click">R3 (Click)</button>
-        </div>
-      </div>
-
-      <div class="section">
-        <div class="section-title">Touchpad Touch Location (Inclination on Press)</div>
-        <div class="btn-grid-2">
-          <button class="ctrl-btn" id="tp-touch-toggle">Touch Active: Off</button>
-          <button class="ctrl-btn" data-input="Touchpad_Click">Press Touchpad</button>
-        </div>
-        <div class="slider-row">
-          <label for="slider-TPX">Touch X</label>
-          <input type="range" id="slider-TPX" min="-1" max="1" step="0.01" value="0" />
-          <span class="val" id="val-TPX">0.00</span>
-        </div>
-        <div class="slider-row">
-          <label for="slider-TPY">Touch Y</label>
-          <input type="range" id="slider-TPY" min="-1" max="1" step="0.01" value="0" />
-          <span class="val" id="val-TPY">0.00</span>
-        </div>
-      </div>
-
-      <div class="section">
-        <div class="section-title">Analog Triggers (L2 / R2)</div>
-        <div class="slider-row">
-          <label for="slider-L2">L2 Trigger</label>
-          <input type="range" id="slider-L2" min="0" max="1" step="0.01" value="0" />
-          <span class="val" id="val-L2">0%</span>
-        </div>
-        <div class="slider-row">
-          <label for="slider-R2">R2 Trigger</label>
-          <input type="range" id="slider-R2" min="0" max="1" step="0.01" value="0" />
-          <span class="val" id="val-R2">0%</span>
-        </div>
-      </div>
-
-      <div class="section">
-        <div class="section-title">Left Analog Stick (Tilt & L3)</div>
-        <div class="slider-row">
-          <label for="slider-LX">Left X</label>
-          <input type="range" id="slider-LX" min="-1" max="1" step="0.01" value="0" />
-          <span class="val" id="val-LX">0.00</span>
-        </div>
-        <div class="slider-row">
-          <label for="slider-LY">Left Y</label>
-          <input type="range" id="slider-LY" min="-1" max="1" step="0.01" value="0" />
-          <span class="val" id="val-LY">0.00</span>
-        </div>
-      </div>
-
-      <div class="section">
-        <div class="section-title">Right Analog Stick (Tilt & R3)</div>
-        <div class="slider-row">
-          <label for="slider-RX">Right X</label>
-          <input type="range" id="slider-RX" min="-1" max="1" step="0.01" value="0" />
-          <span class="val" id="val-RX">0.00</span>
-        </div>
-        <div class="slider-row">
-          <label for="slider-RY">Right Y</label>
-          <input type="range" id="slider-RY" min="-1" max="1" step="0.01" value="0" />
-          <span class="val" id="val-RY">0.00</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="sidebar-footer">
-      <div><b>Model Attribution (CC BY 4.0)</b></div>
-      <div>Original 3D model <a href="https://sketchfab.com/3d-models/dualshock-4-playstation-controller-e3c2f0dc16524fc19cdde45bad1de1a9" target="_blank" rel="noopener noreferrer">DualShock 4 PlayStation Controller</a> created by <a href="https://sketchfab.com/shaielwolf" target="_blank" rel="noopener noreferrer">shaielwolf</a> on Sketchfab (modeled in Maya, textured in Substance). Modified to rig movable inputs.</div>
-    </div>
-  </aside>
-
-  <script type="module">
-    import * as THREE from "three";
-    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-
-    const container = document.getElementById("canvas-container");
-    const loadingOverlay = document.getElementById("loading-overlay");
-    const loadingText = document.getElementById("loading-text");
-
-    const scene = new THREE.Scene();
-
-    const camera = new THREE.PerspectiveCamera(
-      38,
-      container.clientWidth / container.clientHeight,
-      0.1,
-      200
-    );
-    camera.position.set(0, 10, 34);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.25;
-    container.appendChild(renderer.domElement);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 10.5, 0);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.07;
-    controls.update();
-
-    // Lighting setup
-    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.4);
-    scene.add(hemiLight);
-
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
-    keyLight.position.set(18, 28, 25);
-    scene.add(keyLight);
-
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 1.1);
-    fillLight.position.set(-20, 10, 18);
-    scene.add(fillLight);
-
-    const rimLight = new THREE.DirectionalLight(0xf8fafc, 1.5);
-    rimLight.position.set(0, 25, -25);
-    scene.add(rimLight);
-
-    // Input rig state: normalized [0..1] for buttons/triggers, [-1..1] for stick & touchpad axes
-    const inputState = {
-      Button_Cross: 0,
-      Button_Circle: 0,
-      Button_Square: 0,
-      Button_Triangle: 0,
-      DPad_Up: 0,
-      DPad_Down: 0,
-      DPad_Left: 0,
-      DPad_Right: 0,
-      Button_Share: 0,
-      Button_PS: 0,
-      Button_Options: 0,
-      Bumper_L1: 0,
-      Bumper_R1: 0,
-      Trigger_L2: 0,
-      Trigger_R2: 0,
-      Stick_Left_Click: 0,
-      Stick_Right_Click: 0,
-      Stick_Left_X: 0,
-      Stick_Left_Y: 0,
-      Stick_Right_X: 0,
-      Stick_Right_Y: 0,
-      Touchpad_Click: 0,
-      Touchpad_Touched: 0,
-      Touchpad_X: 0,
-      Touchpad_Y: 0,
-    };
-
-    const targetState = { ...inputState };
-
-    // Motion specification matching the rigged GLB nodes
-    const BUTTON_TRANSLATIONS = {
-      Button_Cross: [0, 0, -0.32],
-      Button_Circle: [0, 0, -0.32],
-      Button_Square: [0, 0, -0.32],
-      Button_Triangle: [0, 0, -0.32],
-      // PS button sits on an angled bezel; gentler travel so it doesn't sink below the top rim
-      Button_PS: [0, 0.04, -0.14],
-      Button_Share: [0, 0.011, -0.08],
-      Button_Options: [0, 0.011, -0.08],
-      Bumper_L1: [0, -0.22, 0.0],
-      Bumper_R1: [0, -0.22, 0.0],
-    };
-
-    // Unified D-Pad motion parameters (rotates and shifts slightly toward the pressed direction, keeping cap outside shell)
-    const MAX_DPAD_TILT = THREE.MathUtils.degToRad(3.5);
-    const DPAD_SHIFT_XY = 0.03;
-    const DPAD_PRESS_DZ = -0.04;
-
-    // ~33% more trigger travel (-27 degrees instead of -20 degrees)
-    const MAX_TRIGGER_ANGLE = THREE.MathUtils.degToRad(-27);
-    // Original 20 degrees stick range per axis
-    const MAX_STICK_TILT = THREE.MathUtils.degToRad(20);
-    // L3 / R3 vertical travel (-0.175)
-    const STICK_CLICK_DZ = -0.175;
-    // Touchpad click vertical travel & max inclination angle when touched
-    const TOUCHPAD_CLICK_DZ = -0.06;
-    const MAX_TOUCHPAD_TILT = THREE.MathUtils.degToRad(0.7);
-
-    const nodes = {};
-    const restPos = {};
-    const restQuat = {};
-    let mixer = null;
-    let clips = [];
-    let activeClipAction = null;
-    let demoActive = false;
-
-    const loader = new GLTFLoader();
-    loader.load(
-      "./model/Dualshock_4_animated.glb",
-      (gltf) => {
-        const model = gltf.scene;
-        scene.add(model);
-
-        model.traverse((child) => {
-          if (child.name) {
-            nodes[child.name] = child;
-            restPos[child.name] = child.position.clone();
-            restQuat[child.name] = child.quaternion.clone();
-          }
-        });
-
-        mixer = new THREE.AnimationMixer(model);
-        clips = gltf.animations || [];
-        const clipSelect = document.getElementById("clip-select");
-        clips.forEach((clip, idx) => {
-          const opt = document.createElement("option");
-          opt.value = idx;
-          opt.textContent = `${clip.name} (${clip.duration.toFixed(1)}s)`;
-          clipSelect.appendChild(opt);
-        });
-
-        loadingOverlay.style.opacity = "0";
-        setTimeout(() => (loadingOverlay.style.display = "none"), 300);
-        window.__DS4_READY = true;
-        window.__DS4_NODES = Object.keys(nodes);
-        window.__DS4_CLIPS = clips.map((c) => c.name);
-      },
-      (xhr) => {
-        if (xhr.total) {
-          const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
-          loadingText.textContent = `Loading Dualshock_4_animated.glb... ${pct}%`;
-        }
-      },
-      (err) => {
-        console.error("Failed to load GLB:", err);
-        loadingText.textContent = "Error loading model. Check console.";
-      }
-    );
-
-    // UI button bindings (multiple buttons can share a data-input key)
-    const uiButtons = {};
-    document.querySelectorAll(".ctrl-btn[data-input]").forEach((btn) => {
-      const key = btn.dataset.input;
-      if (!uiButtons[key]) uiButtons[key] = [];
-      uiButtons[key].push(btn);
-      const press = (e) => {
-        e.preventDefault();
-        stopClipIfRunning();
-        targetState[key] = 1;
-        syncUIFromState();
-      };
-      const release = () => {
-        targetState[key] = 0;
-        syncUIFromState();
-      };
-      btn.addEventListener("pointerdown", press);
-      btn.addEventListener("pointerup", release);
-      btn.addEventListener("pointerleave", release);
-    });
-
-    const tpTouchToggleBtn = document.getElementById("tp-touch-toggle");
-    tpTouchToggleBtn.addEventListener("click", () => {
-      stopClipIfRunning();
-      targetState.Touchpad_Touched = targetState.Touchpad_Touched > 0.5 ? 0 : 1;
-      syncUIFromState();
-    });
-
-    // Sliders
-    const bindSlider = (id, valId, stateKey, isPercent = false, onInputExtra = null) => {
-      const el = document.getElementById(id);
-      const valEl = document.getElementById(valId);
-      el.addEventListener("input", () => {
-        stopClipIfRunning();
-        const v = parseFloat(el.value);
-        targetState[stateKey] = v;
-        if (onInputExtra) onInputExtra(v);
-        valEl.textContent = isPercent ? `${Math.round(v * 100)}%` : v.toFixed(2);
-      });
-      return { el, valEl };
-    };
-
-    const sliders = {
-      Trigger_L2: bindSlider("slider-L2", "val-L2", "Trigger_L2", true),
-      Trigger_R2: bindSlider("slider-R2", "val-R2", "Trigger_R2", true),
-      Stick_Left_X: bindSlider("slider-LX", "val-LX", "Stick_Left_X", false),
-      Stick_Left_Y: bindSlider("slider-LY", "val-LY", "Stick_Left_Y", false),
-      Stick_Right_X: bindSlider("slider-RX", "val-RX", "Stick_Right_X", false),
-      Stick_Right_Y: bindSlider("slider-RY", "val-RY", "Stick_Right_Y", false),
-      Touchpad_X: bindSlider("slider-TPX", "val-TPX", "Touchpad_X", false, () => {
-        targetState.Touchpad_Touched = 1;
-        syncUIFromState();
-      }),
-      Touchpad_Y: bindSlider("slider-TPY", "val-TPY", "Touchpad_Y", false, () => {
-        targetState.Touchpad_Touched = 1;
-        syncUIFromState();
-      }),
-    };
-
-    function syncUIFromState() {
-      for (const [key, btns] of Object.entries(uiButtons)) {
-        const isActive = targetState[key] > 0.5;
-        btns.forEach((b) => b.classList.toggle("active", isActive));
-      }
-      const tpTouched = targetState.Touchpad_Touched > 0.5;
-      tpTouchToggleBtn.classList.toggle("active", tpTouched);
-      tpTouchToggleBtn.textContent = tpTouched ? "Touch Active: On" : "Touch Active: Off";
-
-      sliders.Trigger_L2.el.value = targetState.Trigger_L2;
-      sliders.Trigger_L2.valEl.textContent = `${Math.round(targetState.Trigger_L2 * 100)}%`;
-      sliders.Trigger_R2.el.value = targetState.Trigger_R2;
-      sliders.Trigger_R2.valEl.textContent = `${Math.round(targetState.Trigger_R2 * 100)}%`;
-
-      sliders.Stick_Left_X.el.value = targetState.Stick_Left_X;
-      sliders.Stick_Left_X.valEl.textContent = targetState.Stick_Left_X.toFixed(2);
-      sliders.Stick_Left_Y.el.value = targetState.Stick_Left_Y;
-      sliders.Stick_Left_Y.valEl.textContent = targetState.Stick_Left_Y.toFixed(2);
-
-      sliders.Stick_Right_X.el.value = targetState.Stick_Right_X;
-      sliders.Stick_Right_X.valEl.textContent = targetState.Stick_Right_X.toFixed(2);
-      sliders.Stick_Right_Y.el.value = targetState.Stick_Right_Y;
-      sliders.Stick_Right_Y.valEl.textContent = targetState.Stick_Right_Y.toFixed(2);
-
-      sliders.Touchpad_X.el.value = targetState.Touchpad_X;
-      sliders.Touchpad_X.valEl.textContent = targetState.Touchpad_X.toFixed(2);
-      sliders.Touchpad_Y.el.value = targetState.Touchpad_Y;
-      sliders.Touchpad_Y.valEl.textContent = targetState.Touchpad_Y.toFixed(2);
-    }
-
-    function stopClipIfRunning() {
-      if (activeClipAction) {
-        activeClipAction.stop();
-        activeClipAction = null;
-      }
-    }
-
-    document.getElementById("reset-all-btn").addEventListener("click", () => {
-      demoActive = false;
-      document.getElementById("demo-loop-btn").classList.remove("active");
-      stopClipIfRunning();
-      for (const k of Object.keys(targetState)) targetState[k] = 0;
-      syncUIFromState();
-    });
-
-    document.getElementById("demo-loop-btn").addEventListener("click", (e) => {
-      stopClipIfRunning();
-      demoActive = !demoActive;
-      e.currentTarget.classList.toggle("active", demoActive);
-      if (!demoActive) {
-        for (const k of Object.keys(targetState)) targetState[k] = 0;
-        syncUIFromState();
-      }
-    });
-
-    document.getElementById("play-clip-btn").addEventListener("click", () => {
-      const sel = document.getElementById("clip-select");
-      if (sel.value === "" || !mixer) return;
-      demoActive = false;
-      document.getElementById("demo-loop-btn").classList.remove("active");
-      stopClipIfRunning();
-      const clip = clips[parseInt(sel.value, 10)];
-      activeClipAction = mixer.clipAction(clip);
-      activeClipAction.reset();
-      activeClipAction.setLoop(THREE.LoopOnce, 1);
-      activeClipAction.play();
-    });
-
-    // Camera presets
-    const CAM_PRESETS = {
-      front: { pos: [0, 10.5, 34], target: [0, 10.5, 0] },
-      top: { pos: [0, 32, 8], target: [0, 13, 0] },
-      back: { pos: [0, 22, -26], target: [0, 13, -1] },
-      side: { pos: [-30, 15, 4], target: [-4, 13, 0] },
-    };
-    document.querySelectorAll("[data-cam]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const p = CAM_PRESETS[btn.dataset.cam];
-        camera.position.set(...p.pos);
-        controls.target.set(...p.target);
-        controls.update();
-      });
-    });
-
-    // Raycasting: click directly on 3D buttons/triggers/touchpad/dpad on the controller
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    let clicked3DInput = null;
-
-    renderer.domElement.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const intersects = raycaster.intersectObjects(scene.children, true);
-      if (intersects.length > 0) {
-        const hit = intersects[0];
-        const hitName = hit.object.name;
-        if (hitName in targetState) {
-          stopClipIfRunning();
-          clicked3DInput = hitName;
-          targetState[hitName] = 1;
-          controls.enabled = false;
-          syncUIFromState();
-        } else if (hitName === "DPad") {
-          stopClipIfRunning();
-          // DPad center is at (-9.608, 12.933)
-          const dx = hit.point.x - (-9.608);
-          const dy = hit.point.y - 12.933;
-          if (Math.abs(dx) > Math.abs(dy)) {
-            clicked3DInput = dx > 0 ? "DPad_Right" : "DPad_Left";
-          } else {
-            clicked3DInput = dy > 0 ? "DPad_Up" : "DPad_Down";
-          }
-          targetState[clicked3DInput] = 1;
-          controls.enabled = false;
-          syncUIFromState();
-        } else if (hitName === "Stick_Left") {
-          stopClipIfRunning();
-          clicked3DInput = "Stick_Left_Click";
-          targetState.Stick_Left_Click = 1;
-          controls.enabled = false;
-          syncUIFromState();
-        } else if (hitName === "Stick_Right") {
-          stopClipIfRunning();
-          clicked3DInput = "Stick_Right_Click";
-          targetState.Stick_Right_Click = 1;
-          controls.enabled = false;
-          syncUIFromState();
-        } else if (hitName === "Touchpad") {
-          stopClipIfRunning();
-          clicked3DInput = "Touchpad_Click";
-          targetState.Touchpad_Click = 1;
-          targetState.Touchpad_Touched = 1;
-          updateTouchpadFromHitPoint(hit.point);
-          controls.enabled = false;
-          syncUIFromState();
-        }
-      }
-    });
-
-    const touchpadPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -2.95);
-    const planeIntersectPt = new THREE.Vector3();
-
-    function updateTouchpadFromHitPoint(pt) {
-      // Touchpad X spans [-5.23, 5.23], front Y surface spans [11.76, 17.65]
-      targetState.Touchpad_X = Math.max(-1, Math.min(1, pt.x / 5.0));
-      targetState.Touchpad_Y = Math.max(-1, Math.min(1, (pt.y - 14.701) / 2.8));
-    }
-
-    window.addEventListener("pointermove", (e) => {
-      if (clicked3DInput !== "Touchpad_Click") return;
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-
-      const tpMesh = nodes["Touchpad"];
-      if (tpMesh) {
-        const hits = raycaster.intersectObject(tpMesh, true);
-        if (hits.length > 0) {
-          updateTouchpadFromHitPoint(hits[0].point);
-          syncUIFromState();
-          return;
-        }
-      }
-      // Fallback if mouse drags slightly outside the touchpad mesh bounds while still holding click
-      if (raycaster.ray.intersectPlane(touchpadPlane, planeIntersectPt)) {
-        updateTouchpadFromHitPoint(planeIntersectPt);
-        syncUIFromState();
-      }
-    });
-
-    window.addEventListener("pointerup", () => {
-      if (clicked3DInput) {
-        targetState[clicked3DInput] = 0;
-        if (clicked3DInput === "Touchpad_Click") {
-          targetState.Touchpad_Touched = 0;
-        }
-        clicked3DInput = null;
-        controls.enabled = true;
-        syncUIFromState();
-      }
-    });
-
-    // =========================================================================
-    // WebHID Support for DualShock 4 (Sony Vendor ID 0x054C)
-    // =========================================================================
-    const gpDot = document.getElementById("gp-dot");
-    const gpStatus = document.getElementById("gp-status");
-    const webhidBtn = document.getElementById("connect-webhid-btn");
-    let activeHidDevice = null;
-    let gamepadConnected = false;
-
-    const DS4_FILTERS = [
-      { vendorId: 0x054c, productId: 0x05c4 }, // DualShock 4 v1
-      { vendorId: 0x054c, productId: 0x09cc }, // DualShock 4 v2
-      { vendorId: 0x054c, productId: 0x0ba0 }, // DualShock 4 USB Wireless Adapter
-      { vendorId: 0x054c },                    // Any Sony HID controller fallback
-    ];
-
-    function normalizeByteAxis(byteVal, deadzone = 0.04) {
-      const norm = (byteVal - 128) / 127.5;
-      const clamped = Math.max(-1, Math.min(1, norm));
-      return Math.abs(clamped) < deadzone ? 0 : clamped;
-    }
-
-    function handleDS4InputReport(event) {
-      if (demoActive || activeClipAction) return;
-      const { data, reportId } = event;
-
-      // Determine payload offset:
-      // Report 0x01 (USB or minimal BT) starts axes at offset 0 of `data`.
-      // Report 0x11..0x19 (Extended Bluetooth) has 2 header bytes before the standard 0x01 layout.
-      let base = 0;
-      if (reportId === 0x01) {
-        base = 0;
-      } else if (reportId >= 0x11 && reportId <= 0x19) {
-        base = 2;
-      } else if (data.byteLength >= 9) {
-        base = 0;
-      } else {
-        return;
-      }
-
-      if (data.byteLength < base + 9) return;
-
-      const lx = data.getUint8(base + 0);
-      const ly = data.getUint8(base + 1);
-      const rx = data.getUint8(base + 2);
-      const ry = data.getUint8(base + 3);
-      const b0 = data.getUint8(base + 4);
-      const b1 = data.getUint8(base + 5);
-      const b2 = data.getUint8(base + 6);
-      const l2 = data.getUint8(base + 7);
-      const r2 = data.getUint8(base + 8);
-
-      // Analog sticks (invert Y so pushing stick up/forward is +Y)
-      targetState.Stick_Left_X = normalizeByteAxis(lx);
-      targetState.Stick_Left_Y = -normalizeByteAxis(ly);
-      targetState.Stick_Right_X = normalizeByteAxis(rx);
-      targetState.Stick_Right_Y = -normalizeByteAxis(ry);
-
-      // D-Pad hat switch (lower 4 bits of b0: 0=N, 1=NE, 2=E, 3=SE, 4=S, 5=SW, 6=W, 7=NW, 8/0x0F=Released)
-      const hat = b0 & 0x0f;
-      targetState.DPad_Up = hat === 0 || hat === 1 || hat === 7 ? 1 : 0;
-      targetState.DPad_Right = hat === 1 || hat === 2 || hat === 3 ? 1 : 0;
-      targetState.DPad_Down = hat === 3 || hat === 4 || hat === 5 ? 1 : 0;
-      targetState.DPad_Left = hat === 5 || hat === 6 || hat === 7 ? 1 : 0;
-
-      // Face buttons (upper 4 bits of b0)
-      targetState.Button_Square = b0 & 0x10 ? 1 : 0;
-      targetState.Button_Cross = b0 & 0x20 ? 1 : 0;
-      targetState.Button_Circle = b0 & 0x40 ? 1 : 0;
-      targetState.Button_Triangle = b0 & 0x80 ? 1 : 0;
-
-      // Shoulder bumpers, Share/Options, L3/R3 (b1)
-      targetState.Bumper_L1 = b1 & 0x01 ? 1 : 0;
-      targetState.Bumper_R1 = b1 & 0x02 ? 1 : 0;
-      targetState.Button_Share = b1 & 0x10 ? 1 : 0;
-      targetState.Button_Options = b1 & 0x20 ? 1 : 0;
-      targetState.Stick_Left_Click = b1 & 0x40 ? 1 : 0;
-      targetState.Stick_Right_Click = b1 & 0x80 ? 1 : 0;
-
-      // PS button (b2 bit 0) & Touchpad physical click (b2 bit 1)
-      targetState.Button_PS = b2 & 0x01 ? 1 : 0;
-      targetState.Touchpad_Click = b2 & 0x02 ? 1 : 0;
-
-      // Analog triggers L2 / R2 (0..255)
-      targetState.Trigger_L2 = l2 / 255;
-      targetState.Trigger_R2 = r2 / 255;
-
-      // Touchpad capacitive touch coordinates (DualShock 4 resolution: 1920 x 942)
-      // In report 0x01 (USB) / 0x11 (BT), Finger 1 touch data sits at base + 34 (4 bytes):
-      //   byte 0 (base + 34): bit 7 is inactive flag (0 = touching, 1 = not touching), bits 0..6 = track ID
-      //   byte 1 (base + 35): X_low (8 bits)
-      //   byte 2 (base + 36): low 4 bits = X_high, high 4 bits = Y_low
-      //   byte 3 (base + 37): Y_high (8 bits)
-      if (data.byteLength >= base + 38) {
-        const f1Status = data.getUint8(base + 34);
-        const f1Active = (f1Status & 0x80) === 0;
-        if (f1Active) {
-          const bXLow = data.getUint8(base + 35);
-          const bXY = data.getUint8(base + 36);
-          const bYHigh = data.getUint8(base + 37);
-          const rawX = bXLow | ((bXY & 0x0f) << 8);
-          const rawY = (bXY >> 4) | (bYHigh << 4);
-
-          // Check Finger 2 as well (base + 38..41); if both fingers touch, average their position
-          let normX = (rawX / 1919) * 2 - 1;
-          let normY = 1 - (rawY / 941) * 2; // invert Y so top of touchpad is +1, bottom is -1
-
-          if (data.byteLength >= base + 42) {
-            const f2Status = data.getUint8(base + 38);
-            const f2Active = (f2Status & 0x80) === 0;
-            if (f2Active) {
-              const b2XLow = data.getUint8(base + 39);
-              const b2XY = data.getUint8(base + 40);
-              const b2YHigh = data.getUint8(base + 41);
-              const rawX2 = b2XLow | ((b2XY & 0x0f) << 8);
-              const rawY2 = (b2XY >> 4) | (b2YHigh << 4);
-              const normX2 = (rawX2 / 1919) * 2 - 1;
-              const normY2 = 1 - (rawY2 / 941) * 2;
-              normX = (normX + normX2) * 0.5;
-              normY = (normY + normY2) * 0.5;
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>DualShock 4 — 3D Animated Input Tester</title>
+        <style>
+            :root {
+                --bg: #0f1219;
+                --panel: rgba(20, 25, 36, 0.88);
+                --border: rgba(255, 255, 255, 0.1);
+                --accent: #3b82f6;
+                --accent-glow: rgba(59, 130, 246, 0.35);
+                --text: #e5e7eb;
+                --muted: #9ca3af;
             }
-          }
+            * {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+            body {
+                font-family:
+                    system-ui,
+                    -apple-system,
+                    BlinkMacSystemFont,
+                    "Segoe UI",
+                    Roboto,
+                    sans-serif;
+                background: radial-gradient(
+                    circle at 50% 35%,
+                    #1e293b 0%,
+                    #090d16 100%
+                );
+                color: var(--text);
+                overflow: hidden;
+                height: 100vh;
+                width: 100vw;
+                display: flex;
+            }
+            #canvas-container {
+                flex: 1;
+                position: relative;
+                height: 100%;
+            }
+            #loading-overlay {
+                position: absolute;
+                inset: 0;
+                background: rgba(9, 13, 22, 0.85);
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 12px;
+                z-index: 20;
+                transition: opacity 0.3s ease;
+            }
+            .spinner {
+                width: 42px;
+                height: 42px;
+                border: 3px solid rgba(255, 255, 255, 0.15);
+                border-top-color: var(--accent);
+                border-radius: 50%;
+                animation: spin 0.9s linear infinite;
+            }
+            @keyframes spin {
+                to {
+                    transform: rotate(360deg);
+                }
+            }
 
-          targetState.Touchpad_Touched = 1;
-          targetState.Touchpad_X = Math.max(-1, Math.min(1, normX));
-          targetState.Touchpad_Y = Math.max(-1, Math.min(1, normY));
-        } else {
-          targetState.Touchpad_Touched = 0;
-        }
-      } else {
-        targetState.Touchpad_Touched = 0;
-      }
+            #hud-top {
+                position: absolute;
+                top: 16px;
+                left: 16px;
+                display: flex;
+                gap: 10px;
+                align-items: center;
+                z-index: 10;
+                flex-wrap: wrap;
+            }
+            .badge {
+                background: var(--panel);
+                backdrop-filter: blur(10px);
+                border: 1px solid var(--border);
+                padding: 8px 14px;
+                border-radius: 999px;
+                font-size: 13px;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+            }
+            .dot {
+                width: 8px;
+                height: 8px;
+                border-radius: 50%;
+                background: #ef4444;
+            }
+            .dot.connected {
+                background: #22c55e;
+                box-shadow: 0 0 8px #22c55e;
+            }
+            .dot.webhid {
+                background: #38bdf8;
+                box-shadow: 0 0 8px #38bdf8;
+            }
+            .cam-btn {
+                background: var(--panel);
+                color: var(--text);
+                border: 1px solid var(--border);
+                padding: 7px 12px;
+                border-radius: 8px;
+                cursor: pointer;
+                font-size: 12px;
+                transition: all 0.15s;
+            }
+            .cam-btn:hover {
+                border-color: var(--accent);
+                background: rgba(59, 130, 246, 0.15);
+            }
+            .webhid-btn {
+                background: rgba(56, 189, 248, 0.15);
+                color: #7dd3fc;
+                border: 1px solid rgba(56, 189, 248, 0.45);
+                padding: 7px 14px;
+                border-radius: 999px;
+                cursor: pointer;
+                font-size: 12px;
+                font-weight: 600;
+                transition: all 0.15s;
+            }
+            .webhid-btn:hover {
+                background: rgba(56, 189, 248, 0.28);
+                border-color: #38bdf8;
+            }
+            .webhid-btn.connected {
+                background: rgba(34, 197, 94, 0.2);
+                color: #86efac;
+                border-color: rgba(34, 197, 94, 0.5);
+            }
 
-      syncUIFromState();
-    }
+            #sidebar {
+                width: 390px;
+                height: 100vh;
+                background: var(--panel);
+                backdrop-filter: blur(14px);
+                border-left: 1px solid var(--border);
+                display: flex;
+                flex-direction: column;
+                z-index: 10;
+            }
+            .sidebar-header {
+                padding: 16px 18px;
+                border-bottom: 1px solid var(--border);
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+            }
+            .sidebar-header h1 {
+                font-size: 16px;
+                font-weight: 600;
+            }
+            .sidebar-content {
+                flex: 1;
+                overflow-y: auto;
+                padding: 16px 18px;
+                display: flex;
+                flex-direction: column;
+                gap: 16px;
+            }
+            .section {
+                display: flex;
+                flex-direction: column;
+                gap: 9px;
+            }
+            .section-title {
+                font-size: 11px;
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+                color: var(--muted);
+                font-weight: 600;
+            }
+            .btn-grid {
+                display: grid;
+                grid-template-columns: repeat(4, 1fr);
+                gap: 7px;
+            }
+            .btn-grid-3 {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 7px;
+            }
+            .btn-grid-2 {
+                display: grid;
+                grid-template-columns: repeat(2, 1fr);
+                gap: 7px;
+            }
+            .ctrl-btn {
+                background: rgba(255, 255, 255, 0.05);
+                border: 1px solid var(--border);
+                color: var(--text);
+                padding: 8px 6px;
+                border-radius: 8px;
+                font-size: 12px;
+                font-weight: 500;
+                cursor: pointer;
+                user-select: none;
+                text-align: center;
+                transition: all 0.1s;
+            }
+            .ctrl-btn:hover {
+                background: rgba(255, 255, 255, 0.09);
+            }
+            .ctrl-btn.active {
+                background: var(--accent);
+                border-color: #60a5fa;
+                box-shadow: 0 0 12px var(--accent-glow);
+                color: #fff;
+                transform: translateY(1px);
+            }
+            .slider-row {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                font-size: 12px;
+            }
+            .slider-row label {
+                width: 90px;
+                color: var(--muted);
+                flex-shrink: 0;
+            }
+            .slider-row input[type="range"] {
+                flex: 1;
+                accent-color: var(--accent);
+            }
+            .slider-row .val {
+                width: 46px;
+                text-align: right;
+                font-variant-numeric: tabular-nums;
+                color: var(--text);
+            }
+            .action-row {
+                display: flex;
+                gap: 8px;
+            }
+            .action-btn {
+                flex: 1;
+                background: rgba(59, 130, 246, 0.15);
+                border: 1px solid rgba(59, 130, 246, 0.4);
+                color: #93c5fd;
+                padding: 9px 12px;
+                border-radius: 8px;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                transition: all 0.15s;
+            }
+            .action-btn:hover {
+                background: rgba(59, 130, 246, 0.28);
+            }
+            .action-btn.active {
+                background: var(--accent);
+                color: #fff;
+            }
+            select {
+                width: 100%;
+                background: rgba(15, 18, 25, 0.9);
+                color: var(--text);
+                border: 1px solid var(--border);
+                padding: 8px 10px;
+                border-radius: 8px;
+                font-size: 12px;
+            }
+            .hint {
+                font-size: 11px;
+                color: var(--muted);
+                line-height: 1.4;
+            }
+            #attribution-badge {
+                position: absolute;
+                bottom: 16px;
+                left: 16px;
+                z-index: 10;
+                background: var(--panel);
+                backdrop-filter: blur(10px);
+                border: 1px solid var(--border);
+                padding: 8px 14px;
+                border-radius: 10px;
+                font-size: 12px;
+                color: var(--muted);
+                line-height: 1.4;
+            }
+            #attribution-badge a,
+            .sidebar-footer a {
+                color: #60a5fa;
+                text-decoration: none;
+                font-weight: 500;
+            }
+            #attribution-badge a:hover,
+            .sidebar-footer a:hover {
+                text-decoration: underline;
+            }
+            .sidebar-footer {
+                padding: 12px 18px;
+                border-top: 1px solid var(--border);
+                font-size: 11px;
+                color: var(--muted);
+                line-height: 1.45;
+                background: rgba(15, 18, 25, 0.45);
+            }
+        </style>
+        <script type="importmap">
+            {
+                "imports": {
+                    "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+                    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+                }
+            }
+        </script>
+    </head>
+    <body>
+        <div id="canvas-container">
+            <div id="loading-overlay">
+                <div class="spinner"></div>
+                <div id="loading-text">Loading Dualshock_4_animated.glb...</div>
+            </div>
+            <div id="hud-top">
+                <div class="badge">
+                    <span class="dot" id="gp-dot"></span>
+                    <span id="gp-status">No controller connected</span>
+                </div>
+                <button class="webhid-btn" id="connect-webhid-btn">
+                    Connect DualShock 4 (WebHID)
+                </button>
+                <button class="cam-btn" data-cam="front">Front View</button>
+                <button class="cam-btn" data-cam="top">Top / Triggers</button>
+                <button class="cam-btn" data-cam="back">Back / L2 & R2</button>
+                <button class="cam-btn" data-cam="side">Side Profile</button>
+            </div>
+            <div id="attribution-badge">
+                3D Model:
+                <a
+                    href="https://sketchfab.com/3d-models/dualshock-4-playstation-controller-e3c2f0dc16524fc19cdde45bad1de1a9"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >DualShock 4 PlayStation Controller</a
+                >
+                by
+                <a
+                    href="https://sketchfab.com/shaielwolf"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >shaielwolf</a
+                >
+                (<a
+                    href="https://creativecommons.org/licenses/by/4.0/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >CC BY 4.0</a
+                >)
+            </div>
+        </div>
 
-    async function attachHidDevice(device) {
-      try {
-        if (!device.opened) {
-          await device.open();
-        }
-        if (activeHidDevice && activeHidDevice !== device) {
-          activeHidDevice.removeEventListener("inputreport", handleDS4InputReport);
-        }
-        activeHidDevice = device;
-        device.addEventListener("inputreport", handleDS4InputReport);
+        <aside id="sidebar">
+            <div class="sidebar-header">
+                <h1>DualShock 4 Input Rig</h1>
+                <button class="cam-btn" id="reset-all-btn">Reset All</button>
+            </div>
 
-        gpDot.classList.remove("connected");
-        gpDot.classList.add("webhid");
-        gpStatus.textContent = `WebHID: ${device.productName || "DualShock 4"}`;
-        webhidBtn.textContent = "WebHID Connected";
-        webhidBtn.classList.add("connected");
-      } catch (err) {
-        console.error("Failed to open WebHID device:", err);
-        gpStatus.textContent = `WebHID error: ${err.message}`;
-      }
-    }
+            <div class="sidebar-content">
+                <div class="section">
+                    <div class="section-title">
+                        Demo & Embedded glTF Animations
+                    </div>
+                    <div class="action-row">
+                        <button class="action-btn" id="demo-loop-btn">
+                            Auto Demo Inputs
+                        </button>
+                        <button class="action-btn" id="play-clip-btn">
+                            Play Selected Clip
+                        </button>
+                    </div>
+                    <select id="clip-select">
+                        <option value="">
+                            -- Embedded glTF AnimationClips (22) --
+                        </option>
+                    </select>
+                    <div class="hint">
+                        Connect your DualShock 4 via <b>WebHID</b> (top button)
+                        or standard Gamepad API, click directly on any 3D
+                        button/touchpad in the viewport, or use the controls
+                        below.
+                    </div>
+                </div>
 
-    if ("hid" in navigator) {
-      // Automatically reconnect previously granted WebHID devices
-      navigator.hid.getDevices().then((devices) => {
-        const ds4 = devices.find((d) => d.vendorId === 0x054c) || devices[0];
-        if (ds4) attachHidDevice(ds4);
-      });
+                <div class="section">
+                    <div class="section-title">Face Buttons</div>
+                    <div class="btn-grid">
+                        <button class="ctrl-btn" data-input="Button_Cross">
+                            ✕ Cross
+                        </button>
+                        <button class="ctrl-btn" data-input="Button_Circle">
+                            ◯ Circle
+                        </button>
+                        <button class="ctrl-btn" data-input="Button_Square">
+                            ▢ Square
+                        </button>
+                        <button class="ctrl-btn" data-input="Button_Triangle">
+                            △ Triangle
+                        </button>
+                    </div>
+                </div>
 
-      navigator.hid.addEventListener("disconnect", (e) => {
-        if (e.device === activeHidDevice) {
-          activeHidDevice = null;
-          gpDot.classList.remove("webhid");
-          webhidBtn.textContent = "Connect DualShock 4 (WebHID)";
-          webhidBtn.classList.remove("connected");
-          gpStatus.textContent = "WebHID controller disconnected";
-        }
-      });
+                <div class="section">
+                    <div class="section-title">D-Pad</div>
+                    <div class="btn-grid">
+                        <button class="ctrl-btn" data-input="DPad_Up">
+                            ▲ Up
+                        </button>
+                        <button class="ctrl-btn" data-input="DPad_Down">
+                            ▼ Down
+                        </button>
+                        <button class="ctrl-btn" data-input="DPad_Left">
+                            ◀ Left
+                        </button>
+                        <button class="ctrl-btn" data-input="DPad_Right">
+                            ▶ Right
+                        </button>
+                    </div>
+                </div>
 
-      webhidBtn.addEventListener("click", async () => {
-        try {
-          const devices = await navigator.hid.requestDevice({ filters: DS4_FILTERS });
-          if (devices && devices.length > 0) {
-            await attachHidDevice(devices[0]);
-          }
-        } catch (err) {
-          console.error("WebHID request canceled or failed:", err);
-        }
-      });
-    } else {
-      webhidBtn.disabled = true;
-      webhidBtn.title = "WebHID is not supported in this browser (use Chromium/Chrome/Edge)";
-      webhidBtn.textContent = "WebHID Unsupported";
-    }
+                <div class="section">
+                    <div class="section-title">System & Bumpers</div>
+                    <div class="btn-grid">
+                        <button class="ctrl-btn" data-input="Button_Share">
+                            Share
+                        </button>
+                        <button class="ctrl-btn" data-input="Button_PS">
+                            PS
+                        </button>
+                        <button class="ctrl-btn" data-input="Button_Options">
+                            Options
+                        </button>
+                        <button class="ctrl-btn" data-input="Touchpad_Click">
+                            Touchpad
+                        </button>
+                    </div>
+                    <div class="btn-grid">
+                        <button class="ctrl-btn" data-input="Bumper_L1">
+                            L1
+                        </button>
+                        <button class="ctrl-btn" data-input="Bumper_R1">
+                            R1
+                        </button>
+                        <button class="ctrl-btn" data-input="Stick_Left_Click">
+                            L3 (Click)
+                        </button>
+                        <button class="ctrl-btn" data-input="Stick_Right_Click">
+                            R3 (Click)
+                        </button>
+                    </div>
+                </div>
 
-    // Fallback: HTML5 Gamepad API polling (used only when WebHID is not active)
-    function pollGamepad() {
-      if (activeHidDevice) return; // WebHID takes priority when connected
-      const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
-      let gp = null;
-      for (const pad of gamepads) {
-        if (pad && pad.connected) {
-          gp = pad;
-          break;
-        }
-      }
-      if (!gp) {
-        if (gamepadConnected) {
-          gamepadConnected = false;
-          gpDot.classList.remove("connected");
-          gpStatus.textContent = "No controller connected";
-        }
-        return;
-      }
-      if (!gamepadConnected) {
-        gamepadConnected = true;
-        gpDot.classList.add("connected");
-        gpStatus.textContent = `Gamepad API: ${gp.id}`;
-      }
-      if (demoActive || activeClipAction) return;
+                <div class="section">
+                    <div class="section-title">
+                        Touchpad Multi-Touch (2 Fingers & Inclination)
+                    </div>
+                    <div class="btn-grid-3">
+                        <button class="ctrl-btn" id="tp-f1-toggle">
+                            Finger 1: Off
+                        </button>
+                        <button class="ctrl-btn" id="tp-f2-toggle">
+                            Finger 2: Off
+                        </button>
+                        <button class="ctrl-btn" data-input="Touchpad_Click">
+                            Press Pad
+                        </button>
+                    </div>
+                    <div class="slider-row">
+                        <label for="slider-TP1X">Finger 1 X</label>
+                        <input
+                            type="range"
+                            id="slider-TP1X"
+                            min="-1"
+                            max="1"
+                            step="0.01"
+                            value="0"
+                        />
+                        <span class="val" id="val-TP1X">0.00</span>
+                    </div>
+                    <div class="slider-row">
+                        <label for="slider-TP1Y">Finger 1 Y</label>
+                        <input
+                            type="range"
+                            id="slider-TP1Y"
+                            min="-1"
+                            max="1"
+                            step="0.01"
+                            value="0"
+                        />
+                        <span class="val" id="val-TP1Y">0.00</span>
+                    </div>
+                    <div class="slider-row">
+                        <label for="slider-TP2X">Finger 2 X</label>
+                        <input
+                            type="range"
+                            id="slider-TP2X"
+                            min="-1"
+                            max="1"
+                            step="0.01"
+                            value="0"
+                        />
+                        <span class="val" id="val-TP2X">0.00</span>
+                    </div>
+                    <div class="slider-row">
+                        <label for="slider-TP2Y">Finger 2 Y</label>
+                        <input
+                            type="range"
+                            id="slider-TP2Y"
+                            min="-1"
+                            max="1"
+                            step="0.01"
+                            value="0"
+                        />
+                        <span class="val" id="val-TP2Y">0.00</span>
+                    </div>
+                </div>
 
-      const b = gp.buttons;
-      if (b.length >= 17) {
-        targetState.Button_Cross = b[0].value;
-        targetState.Button_Circle = b[1].value;
-        targetState.Button_Square = b[2].value;
-        targetState.Button_Triangle = b[3].value;
-        targetState.Bumper_L1 = b[4].value;
-        targetState.Bumper_R1 = b[5].value;
-        targetState.Trigger_L2 = b[6].value;
-        targetState.Trigger_R2 = b[7].value;
-        targetState.Button_Share = b[8].value;
-        targetState.Button_Options = b[9].value;
-        targetState.Stick_Left_Click = b[10].value;
-        targetState.Stick_Right_Click = b[11].value;
-        targetState.DPad_Up = b[12].value;
-        targetState.DPad_Down = b[13].value;
-        targetState.DPad_Left = b[14].value;
-        targetState.DPad_Right = b[15].value;
-        targetState.Button_PS = b[16].value;
-        if (b.length >= 18) {
-          targetState.Touchpad_Click = b[17].value;
-        }
-      }
-      if (gp.axes.length >= 4) {
-        targetState.Stick_Left_X = gp.axes[0];
-        targetState.Stick_Left_Y = -gp.axes[1]; // invert Y so up is +1
-        targetState.Stick_Right_X = gp.axes[2];
-        targetState.Stick_Right_Y = -gp.axes[3];
-      }
-      syncUIFromState();
-    }
+                <div class="section">
+                    <div class="section-title">Analog Triggers (L2 / R2)</div>
+                    <div class="slider-row">
+                        <label for="slider-L2">L2 Trigger</label>
+                        <input
+                            type="range"
+                            id="slider-L2"
+                            min="0"
+                            max="1"
+                            step="0.01"
+                            value="0"
+                        />
+                        <span class="val" id="val-L2">0%</span>
+                    </div>
+                    <div class="slider-row">
+                        <label for="slider-R2">R2 Trigger</label>
+                        <input
+                            type="range"
+                            id="slider-R2"
+                            min="0"
+                            max="1"
+                            step="0.01"
+                            value="0"
+                        />
+                        <span class="val" id="val-R2">0%</span>
+                    </div>
+                </div>
 
-    // Demo animation wave
-    const demoOrder = [
-      "Button_Cross",
-      "Button_Circle",
-      "Button_Triangle",
-      "Button_Square",
-      "DPad_Up",
-      "DPad_Right",
-      "DPad_Down",
-      "DPad_Left",
-      "Bumper_L1",
-      "Bumper_R1",
-      "Button_Share",
-      "Button_PS",
-      "Button_Options",
-      "Touchpad_Click",
-      "Stick_Left_Click",
-      "Stick_Right_Click",
-    ];
+                <div class="section">
+                    <div class="section-title">
+                        Left Analog Stick (Tilt & L3)
+                    </div>
+                    <div class="slider-row">
+                        <label for="slider-LX">Left X</label>
+                        <input
+                            type="range"
+                            id="slider-LX"
+                            min="-1"
+                            max="1"
+                            step="0.01"
+                            value="0"
+                        />
+                        <span class="val" id="val-LX">0.00</span>
+                    </div>
+                    <div class="slider-row">
+                        <label for="slider-LY">Left Y</label>
+                        <input
+                            type="range"
+                            id="slider-LY"
+                            min="-1"
+                            max="1"
+                            step="0.01"
+                            value="0"
+                        />
+                        <span class="val" id="val-LY">0.00</span>
+                    </div>
+                </div>
 
-    function updateDemo(elapsed) {
-      const idx = Math.floor(elapsed * 2.5) % demoOrder.length;
-      const phase = (elapsed * 2.5) % 1;
-      const pulse = Math.sin(phase * Math.PI);
-      for (let i = 0; i < demoOrder.length; i++) {
-        targetState[demoOrder[i]] = i === idx ? pulse : 0;
-      }
-      targetState.Touchpad_Touched = targetState.Touchpad_Click > 0.05 ? 1 : 0;
-      targetState.Touchpad_X = Math.sin(elapsed * 3.0) * 0.85;
-      targetState.Touchpad_Y = Math.cos(elapsed * 2.3) * 0.85;
-      targetState.Trigger_L2 = 0.5 + 0.5 * Math.sin(elapsed * 2.2);
-      targetState.Trigger_R2 = 0.5 + 0.5 * Math.cos(elapsed * 2.2);
-      targetState.Stick_Left_X = Math.cos(elapsed * 2.0) * 0.85;
-      targetState.Stick_Left_Y = Math.sin(elapsed * 2.0) * 0.85;
-      targetState.Stick_Right_X = Math.sin(elapsed * 1.7) * 0.85;
-      targetState.Stick_Right_Y = Math.cos(elapsed * 1.7) * 0.85;
-      syncUIFromState();
-    }
+                <div class="section">
+                    <div class="section-title">
+                        Right Analog Stick (Tilt & R3)
+                    </div>
+                    <div class="slider-row">
+                        <label for="slider-RX">Right X</label>
+                        <input
+                            type="range"
+                            id="slider-RX"
+                            min="-1"
+                            max="1"
+                            step="0.01"
+                            value="0"
+                        />
+                        <span class="val" id="val-RX">0.00</span>
+                    </div>
+                    <div class="slider-row">
+                        <label for="slider-RY">Right Y</label>
+                        <input
+                            type="range"
+                            id="slider-RY"
+                            min="-1"
+                            max="1"
+                            step="0.01"
+                            value="0"
+                        />
+                        <span class="val" id="val-RY">0.00</span>
+                    </div>
+                </div>
+            </div>
 
-    const clock = new THREE.Clock();
-    const eulerTmp = new THREE.Euler();
+            <div class="sidebar-footer">
+                <div><b>Model Attribution (CC BY 4.0)</b></div>
+                <div>
+                    Original 3D model
+                    <a
+                        href="https://sketchfab.com/3d-models/dualshock-4-playstation-controller-e3c2f0dc16524fc19cdde45bad1de1a9"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >DualShock 4 PlayStation Controller</a
+                    >
+                    created by
+                    <a
+                        href="https://sketchfab.com/shaielwolf"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >shaielwolf</a
+                    >
+                    on Sketchfab (modeled in Maya, textured in Substance).
+                    Modified to rig movable inputs.
+                </div>
+            </div>
+        </aside>
 
-    function animate() {
-      requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.1);
-      const elapsed = clock.getElapsedTime();
+        <script type="module">
+            import * as THREE from "three";
+            import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+            import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-      pollGamepad();
+            const container = document.getElementById("canvas-container");
+            const loadingOverlay = document.getElementById("loading-overlay");
+            const loadingText = document.getElementById("loading-text");
 
-      if (demoActive) {
-        updateDemo(elapsed);
-      }
+            const scene = new THREE.Scene();
 
-      if (activeClipAction && mixer) {
-        if (!activeClipAction.isRunning()) {
-          activeClipAction = null;
-        } else {
-          mixer.update(dt);
-        }
-      }
-
-      if (!activeClipAction) {
-        // Smoothly interpolate inputState toward targetState
-        const lerpAlpha = 1 - Math.exp(-22 * dt);
-        for (const k of Object.keys(inputState)) {
-          inputState[k] += (targetState[k] - inputState[k]) * lerpAlpha;
-        }
-
-        // Apply translations to buttons and bumpers
-        for (const [name, delta] of Object.entries(BUTTON_TRANSLATIONS)) {
-          const node = nodes[name];
-          const rPos = restPos[name];
-          if (node && rPos) {
-            const v = inputState[name];
-            node.position.set(
-              rPos.x + delta[0] * v,
-              rPos.y + delta[1] * v,
-              rPos.z + delta[2] * v
+            const camera = new THREE.PerspectiveCamera(
+                38,
+                container.clientWidth / container.clientHeight,
+                0.1,
+                200,
             );
-          }
-        }
+            camera.position.set(0, 10, 34);
 
-        // Apply unified D-Pad rotation and slight translation toward the pressed direction
-        const dpadNode = nodes["DPad"];
-        const dpadRestPos = restPos["DPad"];
-        if (dpadNode && dpadRestPos) {
-          const dpadX = inputState.DPad_Right - inputState.DPad_Left;
-          const dpadY = inputState.DPad_Up - inputState.DPad_Down;
-          const dpadPress = Math.min(1, Math.hypot(dpadX, dpadY));
-          dpadNode.position.set(
-            dpadRestPos.x + dpadX * DPAD_SHIFT_XY,
-            dpadRestPos.y + dpadY * DPAD_SHIFT_XY,
-            dpadRestPos.z + DPAD_PRESS_DZ * dpadPress
-          );
-          eulerTmp.set(-dpadY * MAX_DPAD_TILT, dpadX * MAX_DPAD_TILT, 0, "XYZ");
-          dpadNode.quaternion.setFromEuler(eulerTmp);
-        }
+            const renderer = new THREE.WebGLRenderer({
+                antialias: true,
+                alpha: true,
+            });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.25;
+            container.appendChild(renderer.domElement);
 
-        // Apply rotations to L2 and R2 triggers
-        for (const trigName of ["Trigger_L2", "Trigger_R2"]) {
-          const node = nodes[trigName];
-          if (node) {
-            const v = inputState[trigName];
-            node.rotation.set(MAX_TRIGGER_ANGLE * v, 0, 0);
-          }
-        }
+            const controls = new OrbitControls(camera, renderer.domElement);
+            controls.target.set(0, 10.5, 0);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.07;
+            controls.update();
 
-        // Apply Touchpad press + touch-location inclination (when touched)
-        const tpNode = nodes["Touchpad"];
-        const tpRestPos = restPos["Touchpad"];
-        if (tpNode && tpRestPos) {
-          const pressVal = inputState.Touchpad_Click;
-          const touchWeight = inputState.Touchpad_Touched * pressVal;
-          tpNode.position.set(
-            tpRestPos.x,
-            tpRestPos.y,
-            tpRestPos.z + TOUCHPAD_CLICK_DZ * pressVal
-          );
-          // When pressed while touched at (Touchpad_X, Touchpad_Y):
-          //   - Touchpad_X > 0 (right side): right edge dips (-Z), rotating around +Y by +Touchpad_X * MAX_TOUCHPAD_TILT
-          //   - Touchpad_Y > 0 (top side): top edge dips (-Z), rotating around +X by -Touchpad_Y * MAX_TOUCHPAD_TILT
-          // If there is no touchpad touch input (Touchpad_Touched == 0), inclination is 0 (flat press).
-          const tiltX = -inputState.Touchpad_Y * MAX_TOUCHPAD_TILT * touchWeight;
-          const tiltY = inputState.Touchpad_X * MAX_TOUCHPAD_TILT * touchWeight;
-          eulerTmp.set(tiltX, tiltY, 0, "XYZ");
-          tpNode.quaternion.setFromEuler(eulerTmp);
-        }
+            // Lighting setup
+            const hemiLight = new THREE.HemisphereLight(
+                0xdbeafe,
+                0x1e293b,
+                1.4,
+            );
+            scene.add(hemiLight);
 
-        // Apply original 20-deg per-axis tilt + halved L3/R3 click to Left and Right analog sticks
-        const applyStick = (stickName, xVal, yVal, clickVal) => {
-          const node = nodes[stickName];
-          const rPos = restPos[stickName];
-          if (!node || !rPos) return;
-          node.position.set(rPos.x, rPos.y, rPos.z + STICK_CLICK_DZ * clickVal);
-          eulerTmp.set(-yVal * MAX_STICK_TILT, xVal * MAX_STICK_TILT, 0, "XYZ");
-          node.quaternion.setFromEuler(eulerTmp);
-        };
+            const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+            keyLight.position.set(18, 28, 25);
+            scene.add(keyLight);
 
-        applyStick(
-          "Stick_Left",
-          inputState.Stick_Left_X,
-          inputState.Stick_Left_Y,
-          inputState.Stick_Left_Click
-        );
-        applyStick(
-          "Stick_Right",
-          inputState.Stick_Right_X,
-          inputState.Stick_Right_Y,
-          inputState.Stick_Right_Click
-        );
-      }
+            const fillLight = new THREE.DirectionalLight(0x93c5fd, 1.1);
+            fillLight.position.set(-20, 10, 18);
+            scene.add(fillLight);
 
-      controls.update();
-      renderer.render(scene, camera);
-    }
+            const rimLight = new THREE.DirectionalLight(0xf8fafc, 1.5);
+            rimLight.position.set(0, 25, -25);
+            scene.add(rimLight);
 
-    animate();
+            // Input rig state: normalized [0..1] for buttons/triggers, [-1..1] for stick & touchpad axes
+            const inputState = {
+                Button_Cross: 0,
+                Button_Circle: 0,
+                Button_Square: 0,
+                Button_Triangle: 0,
+                DPad_Up: 0,
+                DPad_Down: 0,
+                DPad_Left: 0,
+                DPad_Right: 0,
+                Button_Share: 0,
+                Button_PS: 0,
+                Button_Options: 0,
+                Bumper_L1: 0,
+                Bumper_R1: 0,
+                Trigger_L2: 0,
+                Trigger_R2: 0,
+                Stick_Left_Click: 0,
+                Stick_Right_Click: 0,
+                Stick_Left_X: 0,
+                Stick_Left_Y: 0,
+                Stick_Right_X: 0,
+                Stick_Right_Y: 0,
+                Touchpad_Click: 0,
+                Touchpad_F1_Active: 0,
+                Touchpad_F1_X: 0,
+                Touchpad_F1_Y: 0,
+                Touchpad_F2_Active: 0,
+                Touchpad_F2_X: 0,
+                Touchpad_F2_Y: 0,
+            };
 
-    window.addEventListener("resize", () => {
-      camera.aspect = container.clientWidth / container.clientHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
-    });
-  </script>
-</body>
+            const targetState = { ...inputState };
+
+            // Motion specification matching the rigged GLB nodes
+            const BUTTON_TRANSLATIONS = {
+                Button_Cross: [0, 0, -0.32],
+                Button_Circle: [0, 0, -0.32],
+                Button_Square: [0, 0, -0.32],
+                Button_Triangle: [0, 0, -0.32],
+                // PS button sits on an angled bezel; gentler travel so it doesn't sink below the top rim
+                Button_PS: [0, 0.04, -0.14],
+                Button_Share: [0, 0.011, -0.08],
+                Button_Options: [0, 0.011, -0.08],
+                Bumper_L1: [0, -0.22, 0.0],
+                Bumper_R1: [0, -0.22, 0.0],
+            };
+
+            // Unified D-Pad motion parameters (rotates and shifts slightly toward the pressed direction, keeping cap outside shell)
+            const MAX_DPAD_TILT = THREE.MathUtils.degToRad(3.5);
+            const DPAD_SHIFT_XY = 0.03;
+            const DPAD_PRESS_DZ = -0.04;
+
+            // ~33% more trigger travel (-27 degrees instead of -20 degrees)
+            const MAX_TRIGGER_ANGLE = THREE.MathUtils.degToRad(-27);
+            // Original 20 degrees stick range per axis
+            const MAX_STICK_TILT = THREE.MathUtils.degToRad(20);
+            // L3 / R3 vertical travel (-0.175)
+            const STICK_CLICK_DZ = -0.175;
+            // Touchpad click vertical travel & max inclination angle when touched
+            const TOUCHPAD_CLICK_DZ = -0.06;
+            const MAX_TOUCHPAD_TILT = THREE.MathUtils.degToRad(0.7);
+
+            const nodes = {};
+            const restPos = {};
+            const restQuat = {};
+            let mixer = null;
+            let clips = [];
+            let activeClipAction = null;
+            let demoActive = false;
+
+            const loader = new GLTFLoader();
+            loader.load(
+                "./model/Dualshock_4_animated.glb",
+                (gltf) => {
+                    const model = gltf.scene;
+                    scene.add(model);
+
+                    model.traverse((child) => {
+                        if (child.name) {
+                            nodes[child.name] = child;
+                            restPos[child.name] = child.position.clone();
+                            restQuat[child.name] = child.quaternion.clone();
+                        }
+                    });
+
+                    mixer = new THREE.AnimationMixer(model);
+                    clips = gltf.animations || [];
+                    const clipSelect = document.getElementById("clip-select");
+                    clips.forEach((clip, idx) => {
+                        const opt = document.createElement("option");
+                        opt.value = idx;
+                        opt.textContent = `${clip.name} (${clip.duration.toFixed(1)}s)`;
+                        clipSelect.appendChild(opt);
+                    });
+
+                    loadingOverlay.style.opacity = "0";
+                    setTimeout(
+                        () => (loadingOverlay.style.display = "none"),
+                        300,
+                    );
+                    window.__DS4_READY = true;
+                    window.__DS4_NODES = Object.keys(nodes);
+                    window.__DS4_CLIPS = clips.map((c) => c.name);
+                },
+                (xhr) => {
+                    if (xhr.total) {
+                        const pct = Math.min(
+                            100,
+                            Math.round((xhr.loaded / xhr.total) * 100),
+                        );
+                        loadingText.textContent = `Loading Dualshock_4_animated.glb... ${pct}%`;
+                    }
+                },
+                (err) => {
+                    console.error("Failed to load GLB:", err);
+                    loadingText.textContent =
+                        "Error loading model. Check console.";
+                },
+            );
+
+            // UI button bindings (multiple buttons can share a data-input key)
+            const uiButtons = {};
+            document
+                .querySelectorAll(".ctrl-btn[data-input]")
+                .forEach((btn) => {
+                    const key = btn.dataset.input;
+                    if (!uiButtons[key]) uiButtons[key] = [];
+                    uiButtons[key].push(btn);
+                    const press = (e) => {
+                        e.preventDefault();
+                        stopClipIfRunning();
+                        targetState[key] = 1;
+                        syncUIFromState();
+                    };
+                    const release = () => {
+                        targetState[key] = 0;
+                        syncUIFromState();
+                    };
+                    btn.addEventListener("pointerdown", press);
+                    btn.addEventListener("pointerup", release);
+                    btn.addEventListener("pointerleave", release);
+                });
+
+            const tpF1ToggleBtn = document.getElementById("tp-f1-toggle");
+            tpF1ToggleBtn.addEventListener("click", () => {
+                stopClipIfRunning();
+                targetState.Touchpad_F1_Active =
+                    targetState.Touchpad_F1_Active > 0.5 ? 0 : 1;
+                syncUIFromState();
+            });
+
+            const tpF2ToggleBtn = document.getElementById("tp-f2-toggle");
+            tpF2ToggleBtn.addEventListener("click", () => {
+                stopClipIfRunning();
+                targetState.Touchpad_F2_Active =
+                    targetState.Touchpad_F2_Active > 0.5 ? 0 : 1;
+                syncUIFromState();
+            });
+
+            // Sliders
+            const bindSlider = (
+                id,
+                valId,
+                stateKey,
+                isPercent = false,
+                onInputExtra = null,
+            ) => {
+                const el = document.getElementById(id);
+                const valEl = document.getElementById(valId);
+                el.addEventListener("input", () => {
+                    stopClipIfRunning();
+                    const v = parseFloat(el.value);
+                    targetState[stateKey] = v;
+                    if (onInputExtra) onInputExtra(v);
+                    valEl.textContent = isPercent
+                        ? `${Math.round(v * 100)}%`
+                        : v.toFixed(2);
+                });
+                return { el, valEl };
+            };
+
+            const sliders = {
+                Trigger_L2: bindSlider(
+                    "slider-L2",
+                    "val-L2",
+                    "Trigger_L2",
+                    true,
+                ),
+                Trigger_R2: bindSlider(
+                    "slider-R2",
+                    "val-R2",
+                    "Trigger_R2",
+                    true,
+                ),
+                Stick_Left_X: bindSlider(
+                    "slider-LX",
+                    "val-LX",
+                    "Stick_Left_X",
+                    false,
+                ),
+                Stick_Left_Y: bindSlider(
+                    "slider-LY",
+                    "val-LY",
+                    "Stick_Left_Y",
+                    false,
+                ),
+                Stick_Right_X: bindSlider(
+                    "slider-RX",
+                    "val-RX",
+                    "Stick_Right_X",
+                    false,
+                ),
+                Stick_Right_Y: bindSlider(
+                    "slider-RY",
+                    "val-RY",
+                    "Stick_Right_Y",
+                    false,
+                ),
+                Touchpad_F1_X: bindSlider(
+                    "slider-TP1X",
+                    "val-TP1X",
+                    "Touchpad_F1_X",
+                    false,
+                    () => {
+                        targetState.Touchpad_F1_Active = 1;
+                        syncUIFromState();
+                    },
+                ),
+                Touchpad_F1_Y: bindSlider(
+                    "slider-TP1Y",
+                    "val-TP1Y",
+                    "Touchpad_F1_Y",
+                    false,
+                    () => {
+                        targetState.Touchpad_F1_Active = 1;
+                        syncUIFromState();
+                    },
+                ),
+                Touchpad_F2_X: bindSlider(
+                    "slider-TP2X",
+                    "val-TP2X",
+                    "Touchpad_F2_X",
+                    false,
+                    () => {
+                        targetState.Touchpad_F2_Active = 1;
+                        syncUIFromState();
+                    },
+                ),
+                Touchpad_F2_Y: bindSlider(
+                    "slider-TP2Y",
+                    "val-TP2Y",
+                    "Touchpad_F2_Y",
+                    false,
+                    () => {
+                        targetState.Touchpad_F2_Active = 1;
+                        syncUIFromState();
+                    },
+                ),
+            };
+
+            function syncUIFromState() {
+                for (const [key, btns] of Object.entries(uiButtons)) {
+                    const isActive = targetState[key] > 0.5;
+                    btns.forEach((b) => b.classList.toggle("active", isActive));
+                }
+                const f1Active = targetState.Touchpad_F1_Active > 0.5;
+                tpF1ToggleBtn.classList.toggle("active", f1Active);
+                tpF1ToggleBtn.textContent = f1Active
+                    ? "Finger 1: On"
+                    : "Finger 1: Off";
+
+                const f2Active = targetState.Touchpad_F2_Active > 0.5;
+                tpF2ToggleBtn.classList.toggle("active", f2Active);
+                tpF2ToggleBtn.textContent = f2Active
+                    ? "Finger 2: On"
+                    : "Finger 2: Off";
+
+                sliders.Trigger_L2.el.value = targetState.Trigger_L2;
+                sliders.Trigger_L2.valEl.textContent = `${Math.round(targetState.Trigger_L2 * 100)}%`;
+                sliders.Trigger_R2.el.value = targetState.Trigger_R2;
+                sliders.Trigger_R2.valEl.textContent = `${Math.round(targetState.Trigger_R2 * 100)}%`;
+
+                sliders.Stick_Left_X.el.value = targetState.Stick_Left_X;
+                sliders.Stick_Left_X.valEl.textContent =
+                    targetState.Stick_Left_X.toFixed(2);
+                sliders.Stick_Left_Y.el.value = targetState.Stick_Left_Y;
+                sliders.Stick_Left_Y.valEl.textContent =
+                    targetState.Stick_Left_Y.toFixed(2);
+
+                sliders.Stick_Right_X.el.value = targetState.Stick_Right_X;
+                sliders.Stick_Right_X.valEl.textContent =
+                    targetState.Stick_Right_X.toFixed(2);
+                sliders.Stick_Right_Y.el.value = targetState.Stick_Right_Y;
+                sliders.Stick_Right_Y.valEl.textContent =
+                    targetState.Stick_Right_Y.toFixed(2);
+
+                sliders.Touchpad_F1_X.el.value = targetState.Touchpad_F1_X;
+                sliders.Touchpad_F1_X.valEl.textContent =
+                    targetState.Touchpad_F1_X.toFixed(2);
+                sliders.Touchpad_F1_Y.el.value = targetState.Touchpad_F1_Y;
+                sliders.Touchpad_F1_Y.valEl.textContent =
+                    targetState.Touchpad_F1_Y.toFixed(2);
+
+                sliders.Touchpad_F2_X.el.value = targetState.Touchpad_F2_X;
+                sliders.Touchpad_F2_X.valEl.textContent =
+                    targetState.Touchpad_F2_X.toFixed(2);
+                sliders.Touchpad_F2_Y.el.value = targetState.Touchpad_F2_Y;
+                sliders.Touchpad_F2_Y.valEl.textContent =
+                    targetState.Touchpad_F2_Y.toFixed(2);
+            }
+
+            function stopClipIfRunning() {
+                if (activeClipAction) {
+                    activeClipAction.stop();
+                    activeClipAction = null;
+                }
+            }
+
+            document
+                .getElementById("reset-all-btn")
+                .addEventListener("click", () => {
+                    demoActive = false;
+                    document
+                        .getElementById("demo-loop-btn")
+                        .classList.remove("active");
+                    stopClipIfRunning();
+                    for (const k of Object.keys(targetState))
+                        targetState[k] = 0;
+                    syncUIFromState();
+                });
+
+            document
+                .getElementById("demo-loop-btn")
+                .addEventListener("click", (e) => {
+                    stopClipIfRunning();
+                    demoActive = !demoActive;
+                    e.currentTarget.classList.toggle("active", demoActive);
+                    if (!demoActive) {
+                        for (const k of Object.keys(targetState))
+                            targetState[k] = 0;
+                        syncUIFromState();
+                    }
+                });
+
+            document
+                .getElementById("play-clip-btn")
+                .addEventListener("click", () => {
+                    const sel = document.getElementById("clip-select");
+                    if (sel.value === "" || !mixer) return;
+                    demoActive = false;
+                    document
+                        .getElementById("demo-loop-btn")
+                        .classList.remove("active");
+                    stopClipIfRunning();
+                    const clip = clips[parseInt(sel.value, 10)];
+                    activeClipAction = mixer.clipAction(clip);
+                    activeClipAction.reset();
+                    activeClipAction.setLoop(THREE.LoopOnce, 1);
+                    activeClipAction.play();
+                });
+
+            // Camera presets
+            const CAM_PRESETS = {
+                front: { pos: [0, 10.5, 34], target: [0, 10.5, 0] },
+                top: { pos: [0, 32, 8], target: [0, 13, 0] },
+                back: { pos: [0, 22, -26], target: [0, 13, -1] },
+                side: { pos: [-30, 15, 4], target: [-4, 13, 0] },
+            };
+            document.querySelectorAll("[data-cam]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const p = CAM_PRESETS[btn.dataset.cam];
+                    camera.position.set(...p.pos);
+                    controls.target.set(...p.target);
+                    controls.update();
+                });
+            });
+
+            // Raycasting: click directly on 3D buttons/triggers/touchpad/dpad on the controller
+            const raycaster = new THREE.Raycaster();
+            const pointer = new THREE.Vector2();
+            let clicked3DInput = null;
+            const activeTouchpadPointers = new Map(); // pointerId -> 1 (Finger 1) or 2 (Finger 2)
+
+            renderer.domElement.addEventListener("pointerdown", (e) => {
+                if (e.button !== 0) return;
+                const rect = renderer.domElement.getBoundingClientRect();
+                pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+                const intersects = raycaster.intersectObjects(
+                    scene.children,
+                    true,
+                );
+                if (intersects.length > 0) {
+                    const hit = intersects[0];
+                    const hitName = hit.object.name;
+                    if (hitName in targetState) {
+                        stopClipIfRunning();
+                        clicked3DInput = hitName;
+                        targetState[hitName] = 1;
+                        controls.enabled = false;
+                        syncUIFromState();
+                    } else if (hitName === "DPad") {
+                        stopClipIfRunning();
+                        // DPad center is at (-9.608, 12.933)
+                        const dx = hit.point.x - -9.608;
+                        const dy = hit.point.y - 12.933;
+                        if (Math.abs(dx) > Math.abs(dy)) {
+                            clicked3DInput =
+                                dx > 0 ? "DPad_Right" : "DPad_Left";
+                        } else {
+                            clicked3DInput = dy > 0 ? "DPad_Up" : "DPad_Down";
+                        }
+                        targetState[clicked3DInput] = 1;
+                        controls.enabled = false;
+                        syncUIFromState();
+                    } else if (hitName === "Stick_Left") {
+                        stopClipIfRunning();
+                        clicked3DInput = "Stick_Left_Click";
+                        targetState.Stick_Left_Click = 1;
+                        controls.enabled = false;
+                        syncUIFromState();
+                    } else if (hitName === "Stick_Right") {
+                        stopClipIfRunning();
+                        clicked3DInput = "Stick_Right_Click";
+                        targetState.Stick_Right_Click = 1;
+                        controls.enabled = false;
+                        syncUIFromState();
+                    } else if (hitName === "Touchpad") {
+                        stopClipIfRunning();
+                        // Support up to 2 simultaneous touch pointers (or Shift+click to place Finger 2 with mouse)
+                        const usedSlots = new Set(
+                            activeTouchpadPointers.values(),
+                        );
+                        let slot = 1;
+                        if (
+                            e.shiftKey ||
+                            (usedSlots.has(1) && !usedSlots.has(2))
+                        ) {
+                            slot = 2;
+                        }
+                        activeTouchpadPointers.set(e.pointerId, slot);
+                        clicked3DInput = "Touchpad_Click";
+                        targetState.Touchpad_Click = 1;
+                        updateTouchpadFromHitPoint(hit.point, slot);
+                        controls.enabled = false;
+                        syncUIFromState();
+                    }
+                }
+            });
+
+            const touchpadPlane = new THREE.Plane(
+                new THREE.Vector3(0, 0, 1),
+                -2.95,
+            );
+            const planeIntersectPt = new THREE.Vector3();
+
+            function updateTouchpadFromHitPoint(pt, slot = 1) {
+                // Touchpad X spans [-5.23, 5.23], front Y surface spans [11.76, 17.65]
+                const nx = Math.max(-1, Math.min(1, pt.x / 5.0));
+                const ny = Math.max(-1, Math.min(1, (pt.y - 14.701) / 2.8));
+                if (slot === 2) {
+                    targetState.Touchpad_F2_Active = 1;
+                    targetState.Touchpad_F2_X = nx;
+                    targetState.Touchpad_F2_Y = ny;
+                } else {
+                    targetState.Touchpad_F1_Active = 1;
+                    targetState.Touchpad_F1_X = nx;
+                    targetState.Touchpad_F1_Y = ny;
+                }
+            }
+
+            window.addEventListener("pointermove", (e) => {
+                if (!activeTouchpadPointers.has(e.pointerId)) return;
+                const slot = activeTouchpadPointers.get(e.pointerId);
+                const rect = renderer.domElement.getBoundingClientRect();
+                pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+                raycaster.setFromCamera(pointer, camera);
+
+                const tpMesh = nodes["Touchpad"];
+                if (tpMesh) {
+                    const hits = raycaster.intersectObject(tpMesh, true);
+                    if (hits.length > 0) {
+                        updateTouchpadFromHitPoint(hits[0].point, slot);
+                        syncUIFromState();
+                        return;
+                    }
+                }
+                // Fallback if pointer drags slightly outside the touchpad mesh bounds while still holding click
+                if (
+                    raycaster.ray.intersectPlane(
+                        touchpadPlane,
+                        planeIntersectPt,
+                    )
+                ) {
+                    updateTouchpadFromHitPoint(planeIntersectPt, slot);
+                    syncUIFromState();
+                }
+            });
+
+            function handlePointerEnd(e) {
+                if (activeTouchpadPointers.has(e.pointerId)) {
+                    const slot = activeTouchpadPointers.get(e.pointerId);
+                    activeTouchpadPointers.delete(e.pointerId);
+                    if (slot === 2) {
+                        targetState.Touchpad_F2_Active = 0;
+                    } else {
+                        targetState.Touchpad_F1_Active = 0;
+                    }
+                    if (activeTouchpadPointers.size === 0) {
+                        targetState.Touchpad_Click = 0;
+                        if (clicked3DInput === "Touchpad_Click")
+                            clicked3DInput = null;
+                        controls.enabled = true;
+                    }
+                    syncUIFromState();
+                    return;
+                }
+                if (clicked3DInput) {
+                    targetState[clicked3DInput] = 0;
+                    clicked3DInput = null;
+                    controls.enabled = true;
+                    syncUIFromState();
+                }
+            }
+
+            window.addEventListener("pointerup", handlePointerEnd);
+            window.addEventListener("pointercancel", handlePointerEnd);
+
+            // =========================================================================
+            // WebHID Support for DualShock 4 (Sony Vendor ID 0x054C)
+            // =========================================================================
+            const gpDot = document.getElementById("gp-dot");
+            const gpStatus = document.getElementById("gp-status");
+            const webhidBtn = document.getElementById("connect-webhid-btn");
+            let activeHidDevice = null;
+            let gamepadConnected = false;
+
+            const DS4_FILTERS = [
+                { vendorId: 0x054c, productId: 0x05c4 }, // DualShock 4 v1
+                { vendorId: 0x054c, productId: 0x09cc }, // DualShock 4 v2
+                { vendorId: 0x054c, productId: 0x0ba0 }, // DualShock 4 USB Wireless Adapter
+                { vendorId: 0x054c }, // Any Sony HID controller fallback
+            ];
+
+            function normalizeByteAxis(byteVal, deadzone = 0.04) {
+                const norm = (byteVal - 128) / 127.5;
+                const clamped = Math.max(-1, Math.min(1, norm));
+                return Math.abs(clamped) < deadzone ? 0 : clamped;
+            }
+
+            function handleDS4InputReport(event) {
+                if (demoActive || activeClipAction) return;
+                const { data, reportId } = event;
+
+                // Determine payload offset:
+                // Report 0x01 (USB or minimal BT) starts axes at offset 0 of `data`.
+                // Report 0x11..0x19 (Extended Bluetooth) has 2 header bytes before the standard 0x01 layout.
+                let base = 0;
+                if (reportId === 0x01) {
+                    base = 0;
+                } else if (reportId >= 0x11 && reportId <= 0x19) {
+                    base = 2;
+                } else if (data.byteLength >= 9) {
+                    base = 0;
+                } else {
+                    return;
+                }
+
+                if (data.byteLength < base + 9) return;
+
+                const lx = data.getUint8(base + 0);
+                const ly = data.getUint8(base + 1);
+                const rx = data.getUint8(base + 2);
+                const ry = data.getUint8(base + 3);
+                const b0 = data.getUint8(base + 4);
+                const b1 = data.getUint8(base + 5);
+                const b2 = data.getUint8(base + 6);
+                const l2 = data.getUint8(base + 7);
+                const r2 = data.getUint8(base + 8);
+
+                // Analog sticks (invert Y so pushing stick up/forward is +Y)
+                targetState.Stick_Left_X = normalizeByteAxis(lx);
+                targetState.Stick_Left_Y = -normalizeByteAxis(ly);
+                targetState.Stick_Right_X = normalizeByteAxis(rx);
+                targetState.Stick_Right_Y = -normalizeByteAxis(ry);
+
+                // D-Pad hat switch (lower 4 bits of b0: 0=N, 1=NE, 2=E, 3=SE, 4=S, 5=SW, 6=W, 7=NW, 8/0x0F=Released)
+                const hat = b0 & 0x0f;
+                targetState.DPad_Up =
+                    hat === 0 || hat === 1 || hat === 7 ? 1 : 0;
+                targetState.DPad_Right =
+                    hat === 1 || hat === 2 || hat === 3 ? 1 : 0;
+                targetState.DPad_Down =
+                    hat === 3 || hat === 4 || hat === 5 ? 1 : 0;
+                targetState.DPad_Left =
+                    hat === 5 || hat === 6 || hat === 7 ? 1 : 0;
+
+                // Face buttons (upper 4 bits of b0)
+                targetState.Button_Square = b0 & 0x10 ? 1 : 0;
+                targetState.Button_Cross = b0 & 0x20 ? 1 : 0;
+                targetState.Button_Circle = b0 & 0x40 ? 1 : 0;
+                targetState.Button_Triangle = b0 & 0x80 ? 1 : 0;
+
+                // Shoulder bumpers, Share/Options, L3/R3 (b1)
+                targetState.Bumper_L1 = b1 & 0x01 ? 1 : 0;
+                targetState.Bumper_R1 = b1 & 0x02 ? 1 : 0;
+                targetState.Button_Share = b1 & 0x10 ? 1 : 0;
+                targetState.Button_Options = b1 & 0x20 ? 1 : 0;
+                targetState.Stick_Left_Click = b1 & 0x40 ? 1 : 0;
+                targetState.Stick_Right_Click = b1 & 0x80 ? 1 : 0;
+
+                // PS button (b2 bit 0) & Touchpad physical click (b2 bit 1)
+                targetState.Button_PS = b2 & 0x01 ? 1 : 0;
+                targetState.Touchpad_Click = b2 & 0x02 ? 1 : 0;
+
+                // Analog triggers L2 / R2 (0..255)
+                targetState.Trigger_L2 = l2 / 255;
+                targetState.Trigger_R2 = r2 / 255;
+
+                // Touchpad 2-finger capacitive multi-touch coordinates (DualShock 4 resolution: 1920 x 942)
+                // In report 0x01 (USB) / 0x11 (BT):
+                //   Finger 1 touch data sits at base + 34..37 (4 bytes)
+                //   Finger 2 touch data sits at base + 38..41 (4 bytes)
+                //   Each 4-byte finger packet:
+                //     byte 0: bit 7 is inactive flag (0 = touching, 1 = not touching), bits 0..6 = track ID
+                //     byte 1: X_low (8 bits)
+                //     byte 2: low 4 bits = X_high, high 4 bits = Y_low
+                //     byte 3: Y_high (8 bits)
+                if (data.byteLength >= base + 38) {
+                    const f1Status = data.getUint8(base + 34);
+                    const f1Active = (f1Status & 0x80) === 0;
+                    if (f1Active) {
+                        const b1XLow = data.getUint8(base + 35);
+                        const b1XY = data.getUint8(base + 36);
+                        const b1YHigh = data.getUint8(base + 37);
+                        const rawX1 = b1XLow | ((b1XY & 0x0f) << 8);
+                        const rawY1 = (b1XY >> 4) | (b1YHigh << 4);
+                        const normX1 = (rawX1 / 1919) * 2 - 1;
+                        const normY1 = 1 - (rawY1 / 941) * 2; // invert Y so top of touchpad is +1, bottom is -1
+                        targetState.Touchpad_F1_Active = 1;
+                        targetState.Touchpad_F1_X = Math.max(
+                            -1,
+                            Math.min(1, normX1),
+                        );
+                        targetState.Touchpad_F1_Y = Math.max(
+                            -1,
+                            Math.min(1, normY1),
+                        );
+                    } else {
+                        targetState.Touchpad_F1_Active = 0;
+                    }
+
+                    if (data.byteLength >= base + 42) {
+                        const f2Status = data.getUint8(base + 38);
+                        const f2Active = (f2Status & 0x80) === 0;
+                        if (f2Active) {
+                            const b2XLow = data.getUint8(base + 39);
+                            const b2XY = data.getUint8(base + 40);
+                            const b2YHigh = data.getUint8(base + 41);
+                            const rawX2 = b2XLow | ((b2XY & 0x0f) << 8);
+                            const rawY2 = (b2XY >> 4) | (b2YHigh << 4);
+                            const normX2 = (rawX2 / 1919) * 2 - 1;
+                            const normY2 = 1 - (rawY2 / 941) * 2;
+                            targetState.Touchpad_F2_Active = 1;
+                            targetState.Touchpad_F2_X = Math.max(
+                                -1,
+                                Math.min(1, normX2),
+                            );
+                            targetState.Touchpad_F2_Y = Math.max(
+                                -1,
+                                Math.min(1, normY2),
+                            );
+                        } else {
+                            targetState.Touchpad_F2_Active = 0;
+                        }
+                    } else {
+                        targetState.Touchpad_F2_Active = 0;
+                    }
+                } else {
+                    targetState.Touchpad_F1_Active = 0;
+                    targetState.Touchpad_F2_Active = 0;
+                }
+
+                syncUIFromState();
+            }
+
+            async function attachHidDevice(device) {
+                try {
+                    if (!device.opened) {
+                        await device.open();
+                    }
+                    if (activeHidDevice && activeHidDevice !== device) {
+                        activeHidDevice.removeEventListener(
+                            "inputreport",
+                            handleDS4InputReport,
+                        );
+                    }
+                    activeHidDevice = device;
+                    device.addEventListener(
+                        "inputreport",
+                        handleDS4InputReport,
+                    );
+
+                    gpDot.classList.remove("connected");
+                    gpDot.classList.add("webhid");
+                    gpStatus.textContent = `WebHID: ${device.productName || "DualShock 4"}`;
+                    webhidBtn.textContent = "WebHID Connected";
+                    webhidBtn.classList.add("connected");
+                } catch (err) {
+                    console.error("Failed to open WebHID device:", err);
+                    gpStatus.textContent = `WebHID error: ${err.message}`;
+                }
+            }
+
+            if ("hid" in navigator) {
+                // Automatically reconnect previously granted WebHID devices
+                navigator.hid.getDevices().then((devices) => {
+                    const ds4 =
+                        devices.find((d) => d.vendorId === 0x054c) ||
+                        devices[0];
+                    if (ds4) attachHidDevice(ds4);
+                });
+
+                navigator.hid.addEventListener("disconnect", (e) => {
+                    if (e.device === activeHidDevice) {
+                        activeHidDevice = null;
+                        gpDot.classList.remove("webhid");
+                        webhidBtn.textContent = "Connect DualShock 4 (WebHID)";
+                        webhidBtn.classList.remove("connected");
+                        gpStatus.textContent = "WebHID controller disconnected";
+                    }
+                });
+
+                webhidBtn.addEventListener("click", async () => {
+                    try {
+                        const devices = await navigator.hid.requestDevice({
+                            filters: DS4_FILTERS,
+                        });
+                        if (devices && devices.length > 0) {
+                            await attachHidDevice(devices[0]);
+                        }
+                    } catch (err) {
+                        console.error(
+                            "WebHID request canceled or failed:",
+                            err,
+                        );
+                    }
+                });
+            } else {
+                webhidBtn.disabled = true;
+                webhidBtn.title =
+                    "WebHID is not supported in this browser (use Chromium/Chrome/Edge)";
+                webhidBtn.textContent = "WebHID Unsupported";
+            }
+
+            // Fallback: HTML5 Gamepad API polling (used only when WebHID is not active)
+            function pollGamepad() {
+                if (activeHidDevice) return; // WebHID takes priority when connected
+                const gamepads = navigator.getGamepads
+                    ? navigator.getGamepads()
+                    : [];
+                let gp = null;
+                for (const pad of gamepads) {
+                    if (pad && pad.connected) {
+                        gp = pad;
+                        break;
+                    }
+                }
+                if (!gp) {
+                    if (gamepadConnected) {
+                        gamepadConnected = false;
+                        gpDot.classList.remove("connected");
+                        gpStatus.textContent = "No controller connected";
+                    }
+                    return;
+                }
+                if (!gamepadConnected) {
+                    gamepadConnected = true;
+                    gpDot.classList.add("connected");
+                    gpStatus.textContent = `Gamepad API: ${gp.id}`;
+                }
+                if (demoActive || activeClipAction) return;
+
+                const b = gp.buttons;
+                if (b.length >= 17) {
+                    targetState.Button_Cross = b[0].value;
+                    targetState.Button_Circle = b[1].value;
+                    targetState.Button_Square = b[2].value;
+                    targetState.Button_Triangle = b[3].value;
+                    targetState.Bumper_L1 = b[4].value;
+                    targetState.Bumper_R1 = b[5].value;
+                    targetState.Trigger_L2 = b[6].value;
+                    targetState.Trigger_R2 = b[7].value;
+                    targetState.Button_Share = b[8].value;
+                    targetState.Button_Options = b[9].value;
+                    targetState.Stick_Left_Click = b[10].value;
+                    targetState.Stick_Right_Click = b[11].value;
+                    targetState.DPad_Up = b[12].value;
+                    targetState.DPad_Down = b[13].value;
+                    targetState.DPad_Left = b[14].value;
+                    targetState.DPad_Right = b[15].value;
+                    targetState.Button_PS = b[16].value;
+                    if (b.length >= 18) {
+                        targetState.Touchpad_Click = b[17].value;
+                    }
+                }
+                if (gp.axes.length >= 4) {
+                    targetState.Stick_Left_X = gp.axes[0];
+                    targetState.Stick_Left_Y = -gp.axes[1]; // invert Y so up is +1
+                    targetState.Stick_Right_X = gp.axes[2];
+                    targetState.Stick_Right_Y = -gp.axes[3];
+                }
+                syncUIFromState();
+            }
+
+            // Demo animation wave
+            const demoOrder = [
+                "Button_Cross",
+                "Button_Circle",
+                "Button_Triangle",
+                "Button_Square",
+                "DPad_Up",
+                "DPad_Right",
+                "DPad_Down",
+                "DPad_Left",
+                "Bumper_L1",
+                "Bumper_R1",
+                "Button_Share",
+                "Button_PS",
+                "Button_Options",
+                "Touchpad_Click",
+                "Stick_Left_Click",
+                "Stick_Right_Click",
+            ];
+
+            function updateDemo(elapsed) {
+                const idx = Math.floor(elapsed * 2.5) % demoOrder.length;
+                const phase = (elapsed * 2.5) % 1;
+                const pulse = Math.sin(phase * Math.PI);
+                for (let i = 0; i < demoOrder.length; i++) {
+                    targetState[demoOrder[i]] = i === idx ? pulse : 0;
+                }
+                const tpDemoActive = targetState.Touchpad_Click > 0.05;
+                targetState.Touchpad_F1_Active = tpDemoActive ? 1 : 0;
+                targetState.Touchpad_F1_X = Math.sin(elapsed * 3.0) * 0.85;
+                targetState.Touchpad_F1_Y = Math.cos(elapsed * 2.3) * 0.85;
+                targetState.Touchpad_F2_Active =
+                    tpDemoActive && phase > 0.45 ? 1 : 0;
+                targetState.Touchpad_F2_X = -Math.sin(elapsed * 2.4) * 0.75;
+                targetState.Touchpad_F2_Y = -Math.cos(elapsed * 2.8) * 0.75;
+                targetState.Trigger_L2 = 0.5 + 0.5 * Math.sin(elapsed * 2.2);
+                targetState.Trigger_R2 = 0.5 + 0.5 * Math.cos(elapsed * 2.2);
+                targetState.Stick_Left_X = Math.cos(elapsed * 2.0) * 0.85;
+                targetState.Stick_Left_Y = Math.sin(elapsed * 2.0) * 0.85;
+                targetState.Stick_Right_X = Math.sin(elapsed * 1.7) * 0.85;
+                targetState.Stick_Right_Y = Math.cos(elapsed * 1.7) * 0.85;
+                syncUIFromState();
+            }
+
+            const clock = new THREE.Clock();
+            const eulerTmp = new THREE.Euler();
+
+            function animate() {
+                requestAnimationFrame(animate);
+                const dt = Math.min(clock.getDelta(), 0.1);
+                const elapsed = clock.getElapsedTime();
+
+                pollGamepad();
+
+                if (demoActive) {
+                    updateDemo(elapsed);
+                }
+
+                if (activeClipAction && mixer) {
+                    if (!activeClipAction.isRunning()) {
+                        activeClipAction = null;
+                    } else {
+                        mixer.update(dt);
+                    }
+                }
+
+                if (!activeClipAction) {
+                    // Smoothly interpolate inputState toward targetState
+                    const lerpAlpha = 1 - Math.exp(-22 * dt);
+                    for (const k of Object.keys(inputState)) {
+                        inputState[k] +=
+                            (targetState[k] - inputState[k]) * lerpAlpha;
+                    }
+
+                    // Apply translations to buttons and bumpers
+                    for (const [name, delta] of Object.entries(
+                        BUTTON_TRANSLATIONS,
+                    )) {
+                        const node = nodes[name];
+                        const rPos = restPos[name];
+                        if (node && rPos) {
+                            const v = inputState[name];
+                            node.position.set(
+                                rPos.x + delta[0] * v,
+                                rPos.y + delta[1] * v,
+                                rPos.z + delta[2] * v,
+                            );
+                        }
+                    }
+
+                    // Apply unified D-Pad rotation and slight translation toward the pressed direction
+                    const dpadNode = nodes["DPad"];
+                    const dpadRestPos = restPos["DPad"];
+                    if (dpadNode && dpadRestPos) {
+                        const dpadX =
+                            inputState.DPad_Right - inputState.DPad_Left;
+                        const dpadY = inputState.DPad_Up - inputState.DPad_Down;
+                        const dpadPress = Math.min(1, Math.hypot(dpadX, dpadY));
+                        dpadNode.position.set(
+                            dpadRestPos.x + dpadX * DPAD_SHIFT_XY,
+                            dpadRestPos.y + dpadY * DPAD_SHIFT_XY,
+                            dpadRestPos.z + DPAD_PRESS_DZ * dpadPress,
+                        );
+                        eulerTmp.set(
+                            -dpadY * MAX_DPAD_TILT,
+                            dpadX * MAX_DPAD_TILT,
+                            0,
+                            "XYZ",
+                        );
+                        dpadNode.quaternion.setFromEuler(eulerTmp);
+                    }
+
+                    // Apply rotations to L2 and R2 triggers
+                    for (const trigName of ["Trigger_L2", "Trigger_R2"]) {
+                        const node = nodes[trigName];
+                        if (node) {
+                            const v = inputState[trigName];
+                            node.rotation.set(MAX_TRIGGER_ANGLE * v, 0, 0);
+                        }
+                    }
+
+                    // Apply Touchpad press + multi-touch (up to 2 fingers) inclination
+                    const tpNode = nodes["Touchpad"];
+                    const tpRestPos = restPos["Touchpad"];
+                    if (tpNode && tpRestPos) {
+                        const pressVal = inputState.Touchpad_Click;
+                        const w1 = inputState.Touchpad_F1_Active;
+                        const w2 = inputState.Touchpad_F2_Active;
+                        const wSum = w1 + w2;
+                        const touchPresence = Math.min(1, wSum);
+
+                        // Effective center of pressure across active fingers (1 finger -> its position; 2 fingers -> weighted centroid)
+                        const effX =
+                            wSum > 1e-4
+                                ? (w1 * inputState.Touchpad_F1_X +
+                                      w2 * inputState.Touchpad_F2_X) /
+                                  wSum
+                                : 0;
+                        const effY =
+                            wSum > 1e-4
+                                ? (w1 * inputState.Touchpad_F1_Y +
+                                      w2 * inputState.Touchpad_F2_Y) /
+                                  wSum
+                                : 0;
+                        const touchWeight = touchPresence * pressVal;
+
+                        tpNode.position.set(
+                            tpRestPos.x,
+                            tpRestPos.y,
+                            tpRestPos.z + TOUCHPAD_CLICK_DZ * pressVal,
+                        );
+                        // When pressed while touched by 1 or 2 fingers:
+                        //   - effX > 0 (right side): right edge dips (-Z), rotating around +Y by +effX * MAX_TOUCHPAD_TILT
+                        //   - effY > 0 (top side): top edge dips (-Z), rotating around +X by -effY * MAX_TOUCHPAD_TILT
+                        //   - Two fingers on opposite sides balance out toward their midpoint; two fingers on the same side tilt toward that side.
+                        // If no fingers are touching (wSum == 0), inclination is 0 (flat press).
+                        const tiltX = -effY * MAX_TOUCHPAD_TILT * touchWeight;
+                        const tiltY = effX * MAX_TOUCHPAD_TILT * touchWeight;
+                        eulerTmp.set(tiltX, tiltY, 0, "XYZ");
+                        tpNode.quaternion.setFromEuler(eulerTmp);
+                    }
+
+                    // Apply original 20-deg per-axis tilt + halved L3/R3 click to Left and Right analog sticks
+                    const applyStick = (stickName, xVal, yVal, clickVal) => {
+                        const node = nodes[stickName];
+                        const rPos = restPos[stickName];
+                        if (!node || !rPos) return;
+                        node.position.set(
+                            rPos.x,
+                            rPos.y,
+                            rPos.z + STICK_CLICK_DZ * clickVal,
+                        );
+                        eulerTmp.set(
+                            -yVal * MAX_STICK_TILT,
+                            xVal * MAX_STICK_TILT,
+                            0,
+                            "XYZ",
+                        );
+                        node.quaternion.setFromEuler(eulerTmp);
+                    };
+
+                    applyStick(
+                        "Stick_Left",
+                        inputState.Stick_Left_X,
+                        inputState.Stick_Left_Y,
+                        inputState.Stick_Left_Click,
+                    );
+                    applyStick(
+                        "Stick_Right",
+                        inputState.Stick_Right_X,
+                        inputState.Stick_Right_Y,
+                        inputState.Stick_Right_Click,
+                    );
+                }
+
+                controls.update();
+                renderer.render(scene, camera);
+            }
+
+            animate();
+
+            window.addEventListener("resize", () => {
+                camera.aspect = container.clientWidth / container.clientHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(container.clientWidth, container.clientHeight);
+            });
+        </script>
+    </body>
 </html>

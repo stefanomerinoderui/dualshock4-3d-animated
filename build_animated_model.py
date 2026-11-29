@@ -363,10 +363,15 @@ def classify_trigger(center, num_verts):
         motion = {"type": "rotate", "axis": [1.0, 0.0, 0.0], "angle_deg": -31.0}
         return name, pivot, motion
     elif z > 0.0:
-        # L1 / R1 shoulder bumper pressing straight inward
+        # L1 / R1 shoulder bumper pressing inward while rotating a few degrees toward the face (+Z)
         name = f"Bumper_{side}1"
         pivot = [sign * 9.363, 18.213, 0.989]
-        motion = {"type": "translate", "delta": [0.0, -0.22, 0.0]}
+        motion = {
+            "type": "bumper",
+            "delta": [0.0, -0.22, 0.0],
+            "axis": [1.0, 0.0, 0.0],
+            "angle_deg": 4.0,
+        }
         return name, pivot, motion
     else:
         # Static divider strip between L1/R1 and L2/R2
@@ -612,6 +617,30 @@ def main():
                         "times": [0.0, 0.5, 1.0],
                         "values": [p0, p1, p0],
                     }
+                ],
+            )
+        elif motion["type"] == "bumper":
+            dx, dy, dz = motion["delta"]
+            p1 = [round(p0[0] + dx, 4), round(p0[1] + dy, 4), round(p0[2] + dz, 4)]
+            q0 = [0.0, 0.0, 0.0, 1.0]
+            q1 = quat_from_axis_angle(motion["axis"], math.radians(motion["angle_deg"]))
+            add_animation(
+                gltf,
+                bin_data,
+                f"{part_name}_Press",
+                [
+                    {
+                        "node": node_idx,
+                        "path": "translation",
+                        "times": [0.0, 0.5, 1.0],
+                        "values": [p0, p1, p0],
+                    },
+                    {
+                        "node": node_idx,
+                        "path": "rotation",
+                        "times": [0.0, 0.5, 1.0],
+                        "values": [q0, q1, q0],
+                    },
                 ],
             )
         elif motion["type"] == "rotate":

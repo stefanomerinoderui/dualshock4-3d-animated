@@ -51,6 +51,8 @@ export const MAX_DPAD_TILT = THREE.MathUtils.degToRad(3.5);
 export const DPAD_SHIFT_XY = 0.03;
 export const DPAD_PRESS_DZ = -0.04;
 
+// L1 / R1 bumper rotation toward the face of the controller (+Z) when pressed
+export const MAX_BUMPER_ANGLE = THREE.MathUtils.degToRad(4.0);
 // Full trigger rotation travel (-31 degrees)
 export const MAX_TRIGGER_ANGLE = THREE.MathUtils.degToRad(-31);
 // Original 20 degrees stick range per axis
@@ -137,6 +139,15 @@ export function updateProceduralAnimations(
         rPos.y + delta[1] * v,
         rPos.z + delta[2] * v,
       );
+    }
+  }
+
+  // Apply slight rotation toward the face of the controller (+X rotation tilts top toward +Z) for L1 and R1
+  for (const bumperName of ["Bumper_L1", "Bumper_R1"]) {
+    const node = nodes[bumperName];
+    if (node) {
+      const v = inputState[bumperName];
+      node.rotation.set(MAX_BUMPER_ANGLE * v, 0, 0);
     }
   }
 

@@ -179,6 +179,114 @@ def create_submesh_primitive(gltf, bin_data, orig_prim, vert_indices, tris, pivo
     }
 
 
+def create_trigger_hinge_primitive(gltf, bin_data, orig_prim, side, pivot):
+    """Creates an outward-facing pitch-black flat-curtain hinge baffle spanning the full trigger width."""
+    sign = -1.0 if side == "L" else 1.0
+    x_center = sign * 9.304
+    x_half = 1.88
+    x_min, x_max = (x_center - x_half, x_center + x_half)
+    nx = 20
+    ntheta = 32
+    xs = np.linspace(x_min, x_max, nx)
+    thetas = np.linspace(0.0, 2.0 * math.pi, ntheta, endpoint=False)
+
+    pos_list = []
+    norm_list = []
+    tan_list = []
+    uv_list = []
+
+    for x in xs:
+        dx = (x - x_center) / x_half
+        cy = 17.64 - 0.05 * (dx**2)
+        cz = -1.24
+        ry = 0.14 - 0.02 * (dx**2)
+        rz = 0.22 - 0.02 * (dx**2)
+        for th in thetas:
+            c_th = math.cos(th)
+            s_th = math.sin(th)
+            y = cy + ry * c_th
+            z = cz + rz * s_th
+            ny = c_th / ry
+            nz = s_th / rz
+            n_len = math.hypot(ny, nz)
+            pos_list.append([x - pivot[0], y - pivot[1], z - pivot[2]])
+            norm_list.append([0.0, ny / n_len, nz / n_len])
+            tan_list.append([1.0, 0.0, 0.0, 1.0])
+            uv_list.append([0.17508, 0.11608])
+
+    tris = []
+    for i in range(nx - 1):
+        for j in range(ntheta):
+            jn = (j + 1) % ntheta
+            v00 = i * ntheta + j
+            v01 = i * ntheta + jn
+            v10 = (i + 1) * ntheta + j
+            v11 = (i + 1) * ntheta + jn
+            tris.append([v00, v11, v10])
+            tris.append([v00, v01, v11])
+
+    # Add outward-facing end caps at x_min and x_max
+    for cap_idx, (i_ring, nx_dir) in enumerate([(0, -1.0), (nx - 1, 1.0)]):
+        x_cap = xs[i_ring]
+        dx = (x_cap - x_center) / x_half
+        cy = 17.64 - 0.05 * (dx**2)
+        cz = -1.24
+        center_v = len(pos_list)
+        pos_list.append([x_cap - pivot[0], cy - pivot[1], cz - pivot[2]])
+        norm_list.append([nx_dir, 0.0, 0.0])
+        tan_list.append([0.0, 1.0, 0.0, 1.0])
+        uv_list.append([0.17508, 0.11608])
+        for j in range(ntheta):
+            jn = (j + 1) % ntheta
+            v0 = i_ring * ntheta + j
+            v1 = i_ring * ntheta + jn
+            if nx_dir < 0:
+                tris.append([center_v, v0, v1])
+            else:
+                tris.append([center_v, v1, v0])
+
+    pos_arr = np.array(pos_list, dtype=np.float32)
+    norm_arr = np.array(norm_list, dtype=np.float32)
+    tan_arr = np.array(tan_list, dtype=np.float32)
+    uv_arr = np.array(uv_list, dtype=np.float32)
+    ind_arr = np.array(tris, dtype=np.uint16).reshape(-1)
+
+    new_attrs = {
+        "POSITION": add_accessor(gltf, bin_data, pos_arr, 5126, "VEC3", target=34962),
+        "NORMAL": add_accessor(gltf, bin_data, norm_arr, 5126, "VEC3", target=34962),
+        "TANGENT": add_accessor(gltf, bin_data, tan_arr, 5126, "VEC4", target=34962),
+        "TEXCOORD_0": add_accessor(gltf, bin_data, uv_arr, 5126, "VEC2", target=34962),
+    }
+    ind_acc = add_accessor(gltf, bin_data, ind_arr, 5123, "SCALAR", target=34963)
+
+    # Use a dedicated non-glossy dark matte black material so the recessed hinge never catches specular glare
+    hinge_mat_idx = None
+    for m_idx, m in enumerate(gltf.get("materials", [])):
+        if m.get("name") == "MAT_Trigger_Hinge":
+            hinge_mat_idx = m_idx
+            break
+    if hinge_mat_idx is None:
+        hinge_mat_idx = len(gltf["materials"])
+        gltf["materials"].append(
+            {
+                "name": "MAT_Trigger_Hinge",
+                "alphaMode": "OPAQUE",
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [0.002, 0.002, 0.003, 1.0],
+                    "metallicFactor": 0.0,
+                    "roughnessFactor": 1.0,
+                },
+            }
+        )
+
+    return {
+        "attributes": new_attrs,
+        "indices": ind_acc,
+        "material": hinge_mat_idx,
+        "mode": orig_prim.get("mode", 4),
+    }
+
+
 def quat_from_axis_angle(axis, angle_rad):
     ax = np.array(axis, dtype=np.float64)
     ax = ax / np.linalg.norm(ax)
@@ -216,29 +324,30 @@ def classify_button(center):
             {"type": "dpad"},
         )
     # Face buttons (right side, center around X=9.612, Y=12.932)
+    # Border rim top sits at Z=3.3183; button cap front sits at Z=3.5535 -> delta -0.19 stops slightly above rim
     if x > 6.5 and x < 8.5:
         return (
             "Button_Square",
             [7.415, 12.932, 3.430],
-            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+            {"type": "translate", "delta": [0.0, 0.0, -0.19]},
         )
     if x > 10.7:
         return (
             "Button_Circle",
             [11.809, 12.932, 3.428],
-            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+            {"type": "translate", "delta": [0.0, 0.0, -0.19]},
         )
     if x > 8.5 and y < 11.8:
         return (
             "Button_Cross",
             [9.612, 10.735, 3.428],
-            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+            {"type": "translate", "delta": [0.0, 0.0, -0.19]},
         )
     if x > 8.5 and y > 14.0:
         return (
             "Button_Triangle",
             [9.612, 15.129, 3.428],
-            {"type": "translate", "delta": [0.0, 0.0, -0.32]},
+            {"type": "translate", "delta": [0.0, 0.0, -0.19]},
         )
     raise ValueError(f"Unrecognized button component at {center}")
 
@@ -248,10 +357,10 @@ def classify_trigger(center, num_verts):
     side = "L" if x < 0 else "R"
     sign = -1.0 if x < 0 else 1.0
     if num_verts > 1000:
-        # L2 / R2 analog trigger hinged deeper inside housing
+        # L2 / R2 analog trigger hinged inside housing at [Y=17.100, Z=-1.050]
         name = f"Trigger_{side}2"
-        pivot = [sign * 9.304, 16.800, -1.550]
-        motion = {"type": "rotate", "axis": [1.0, 0.0, 0.0], "angle_deg": -27.0}
+        pivot = [sign * 9.304, 17.100, -1.050]
+        motion = {"type": "rotate", "axis": [1.0, 0.0, 0.0], "angle_deg": -31.0}
         return name, pivot, motion
     elif z > 0.0:
         # L1 / R1 shoulder bumper pressing straight inward
@@ -443,10 +552,44 @@ def main():
                 f"Created node {new_node_idx:2d}: {part_name:18s} pivot={np.round(pivot, 3)} verts={len(merged_verts)}"
             )
 
+            # Add static inner hinge baffle behind Trigger_L2 / Trigger_R2
+            if part_name in ("Trigger_L2", "Trigger_R2"):
+                side = "L" if "L2" in part_name else "R"
+                hinge_name = f"Trigger_Hinge_{side}"
+                hinge_prim = create_trigger_hinge_primitive(
+                    gltf, bin_data, orig_prim, side, pivot
+                )
+                hinge_mesh_idx = len(gltf["meshes"])
+                gltf["meshes"].append({"name": hinge_name, "primitives": [hinge_prim]})
+                hinge_node_idx = len(gltf["nodes"])
+                gltf["nodes"].append(
+                    {
+                        "name": hinge_name,
+                        "mesh": hinge_mesh_idx,
+                        "translation": [round(float(x), 4) for x in pivot],
+                        "rotation": [0.0, 0.0, 0.0, 1.0],
+                    }
+                )
+                group_children.append(hinge_node_idx)
+
         # Replace group node's children with the newly split nodes
         gltf["nodes"][group_node_idx]["children"] = sorted(
             group_children, key=lambda idx: gltf["nodes"][idx]["name"]
         )
+
+    # Strip redundant AO maps and keep every material <= 3 WebGL texture units:
+    # - Every occlusionTexture in this model has R=255 everywhere (no-op AO).
+    # - In Three.js GLTFLoader, metallicRoughnessTexture binds TWO WebGL texture units
+    #   (roughnessMap + metalnessMap). Combined with baseColorTexture + normalTexture +
+    #   emissiveTexture on MAT_2 (Back), that reaches 5 texture units and fails on 4-unit GPUs.
+    for mat in gltf.get("materials", []):
+        if "occlusionTexture" in mat:
+            del mat["occlusionTexture"]
+        pbr = mat.get("pbrMetallicRoughness", {})
+        if mat.get("name") == "MAT_2" and "metallicRoughnessTexture" in pbr:
+            del pbr["metallicRoughnessTexture"]
+            pbr["metallicFactor"] = 0.0
+            pbr["roughnessFactor"] = 0.42
 
     # Create glTF AnimationClips for every movable input
     gltf["animations"] = []
@@ -527,8 +670,8 @@ def main():
                     ],
                 )
         elif motion["type"] == "joystick":
-            # 1. Click (L3 / R3 press down along -Z: -0.175 units)
-            p_click = [p0[0], p0[1], round(p0[2] - 0.175, 4)]
+            # 1. Click (L3 / R3 press down along -Z: 33% depth = -0.058 units)
+            p_click = [p0[0], p0[1], round(p0[2] - 0.058, 4)]
             click_label = "L3" if "Left" in part_name else "R3"
             add_animation(
                 gltf,

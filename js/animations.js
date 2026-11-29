@@ -34,10 +34,10 @@ export const INITIAL_INPUT_STATE = {
 
 // Motion specification matching the rigged GLB nodes
 export const BUTTON_TRANSLATIONS = {
-  Button_Cross: [0, 0, -0.32],
-  Button_Circle: [0, 0, -0.32],
-  Button_Square: [0, 0, -0.32],
-  Button_Triangle: [0, 0, -0.32],
+  Button_Cross: [0, 0, -0.19],
+  Button_Circle: [0, 0, -0.19],
+  Button_Square: [0, 0, -0.19],
+  Button_Triangle: [0, 0, -0.19],
   // PS button sits on an angled bezel; gentler travel so it doesn't sink below the top rim
   Button_PS: [0, 0.04, -0.14],
   Button_Share: [0, 0.011, -0.08],
@@ -51,12 +51,12 @@ export const MAX_DPAD_TILT = THREE.MathUtils.degToRad(3.5);
 export const DPAD_SHIFT_XY = 0.03;
 export const DPAD_PRESS_DZ = -0.04;
 
-// ~33% more trigger travel (-27 degrees instead of -20 degrees)
-export const MAX_TRIGGER_ANGLE = THREE.MathUtils.degToRad(-27);
+// Full trigger rotation travel (-31 degrees)
+export const MAX_TRIGGER_ANGLE = THREE.MathUtils.degToRad(-31);
 // Original 20 degrees stick range per axis
 export const MAX_STICK_TILT = THREE.MathUtils.degToRad(20);
-// L3 / R3 vertical travel (-0.175)
-export const STICK_CLICK_DZ = -0.175;
+// L3 / R3 vertical travel (~33% of original: -0.058)
+export const STICK_CLICK_DZ = -0.058;
 // Touchpad click vertical travel & max inclination angle when touched
 export const TOUCHPAD_CLICK_DZ = -0.06;
 export const MAX_TOUCHPAD_TILT = THREE.MathUtils.degToRad(0.7);
@@ -113,7 +113,13 @@ const eulerTmp = new THREE.Euler();
  * button translations, trigger rotations, unified D-Pad rocking, 2-finger touchpad tilt,
  * and analog stick tilt/click movements to the Three.js scene nodes.
  */
-export function updateProceduralAnimations(inputState, targetState, nodes, restPos, dt) {
+export function updateProceduralAnimations(
+  inputState,
+  targetState,
+  nodes,
+  restPos,
+  dt,
+) {
   // Smoothly interpolate inputState toward targetState
   const lerpAlpha = 1 - Math.exp(-22 * dt);
   for (const k of Object.keys(inputState)) {
@@ -129,7 +135,7 @@ export function updateProceduralAnimations(inputState, targetState, nodes, restP
       node.position.set(
         rPos.x + delta[0] * v,
         rPos.y + delta[1] * v,
-        rPos.z + delta[2] * v
+        rPos.z + delta[2] * v,
       );
     }
   }
@@ -144,7 +150,7 @@ export function updateProceduralAnimations(inputState, targetState, nodes, restP
     dpadNode.position.set(
       dpadRestPos.x + dpadX * DPAD_SHIFT_XY,
       dpadRestPos.y + dpadY * DPAD_SHIFT_XY,
-      dpadRestPos.z + DPAD_PRESS_DZ * dpadPress
+      dpadRestPos.z + DPAD_PRESS_DZ * dpadPress,
     );
     eulerTmp.set(-dpadY * MAX_DPAD_TILT, dpadX * MAX_DPAD_TILT, 0, "XYZ");
     dpadNode.quaternion.setFromEuler(eulerTmp);
@@ -170,14 +176,20 @@ export function updateProceduralAnimations(inputState, targetState, nodes, restP
     const touchPresence = Math.min(1, wSum);
 
     // Effective center of pressure across active fingers (1 finger -> its position; 2 fingers -> weighted centroid)
-    const effX = wSum > 1e-4 ? (w1 * inputState.Touchpad_F1_X + w2 * inputState.Touchpad_F2_X) / wSum : 0;
-    const effY = wSum > 1e-4 ? (w1 * inputState.Touchpad_F1_Y + w2 * inputState.Touchpad_F2_Y) / wSum : 0;
+    const effX =
+      wSum > 1e-4
+        ? (w1 * inputState.Touchpad_F1_X + w2 * inputState.Touchpad_F2_X) / wSum
+        : 0;
+    const effY =
+      wSum > 1e-4
+        ? (w1 * inputState.Touchpad_F1_Y + w2 * inputState.Touchpad_F2_Y) / wSum
+        : 0;
     const touchWeight = touchPresence * pressVal;
 
     tpNode.position.set(
       tpRestPos.x,
       tpRestPos.y,
-      tpRestPos.z + TOUCHPAD_CLICK_DZ * pressVal
+      tpRestPos.z + TOUCHPAD_CLICK_DZ * pressVal,
     );
     // When pressed while touched by 1 or 2 fingers:
     //   - effX > 0 (right side): right edge dips (-Z), rotating around +Y by +effX * MAX_TOUCHPAD_TILT
@@ -204,12 +216,12 @@ export function updateProceduralAnimations(inputState, targetState, nodes, restP
     "Stick_Left",
     inputState.Stick_Left_X,
     inputState.Stick_Left_Y,
-    inputState.Stick_Left_Click
+    inputState.Stick_Left_Click,
   );
   applyStick(
     "Stick_Right",
     inputState.Stick_Right_X,
     inputState.Stick_Right_Y,
-    inputState.Stick_Right_Click
+    inputState.Stick_Right_Click,
   );
 }

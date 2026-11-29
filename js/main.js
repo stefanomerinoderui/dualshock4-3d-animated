@@ -5,7 +5,7 @@ import {
   INITIAL_INPUT_STATE,
   updateDemoState,
   updateProceduralAnimations,
-} from "./animations.js";
+} from "./animations.js?v=10";
 
 const container = document.getElementById("canvas-container");
 const loadingOverlay = document.getElementById("loading-overlay");
@@ -55,17 +55,17 @@ const targetState = { ...INITIAL_INPUT_STATE };
 
 const QUALITY_TIERS = {
   low: {
-    url: "./model/Dualshock_4_animated_low.glb",
+    url: "./model/Dualshock_4_animated_low.glb?v=10",
     fileName: "Dualshock_4_animated_low.glb",
     maxPixelRatio: 1.25,
   },
   medium: {
-    url: "./model/Dualshock_4_animated_medium.glb",
+    url: "./model/Dualshock_4_animated_medium.glb?v=10",
     fileName: "Dualshock_4_animated_medium.glb",
     maxPixelRatio: 1.75,
   },
   high: {
-    url: "./model/Dualshock_4_animated.glb",
+    url: "./model/Dualshock_4_animated.glb?v=10",
     fileName: "Dualshock_4_animated.glb",
     maxPixelRatio: 2.0,
   },
@@ -166,11 +166,57 @@ function loadModelQuality(tier, forceReload = false) {
       nodes = {};
       restPos = {};
       restQuat = {};
+      const maxTexUnits = renderer.capabilities.maxTextures || 16;
+      const processedMats = new Set();
       currentModel.traverse((child) => {
         if (child.name) {
           nodes[child.name] = child;
           restPos[child.name] = child.position.clone();
           restQuat[child.name] = child.quaternion.clone();
+        }
+        if (child.material) {
+          const mats = Array.isArray(child.material)
+            ? child.material
+            : [child.material];
+          for (const mat of mats) {
+            if (!mat || processedMats.has(mat)) continue;
+            processedMats.add(mat);
+            if (mat.name === "MAT_Trigger_Hinge") {
+              // Pitch-black shadow baffle: zero specular reflection so it blends invisibly into the seam
+              const basicMat = new THREE.MeshBasicMaterial({ color: 0x050608 });
+              basicMat.name = "MAT_Trigger_Hinge";
+              child.material = basicMat;
+              continue;
+            }
+            // Redundant AO map (R channel in this model is 255 everywhere)
+            if (mat.aoMap) {
+              mat.aoMap = null;
+            }
+            // Three.js GLTFLoader assigns the glTF metallicRoughnessTexture to TWO separate
+            // sampler2D uniforms (roughnessMap + metalnessMap), allocating 2 WebGL texture units.
+            // Unbinding metalnessMap (or both on 4-texture-unit GPUs when emissiveMap is present)
+            // keeps every material <= 3 texture units so 4-unit GPUs never overflow.
+            if (mat.metalnessMap) {
+              if (mat.emissiveMap) {
+                mat.metalnessMap = null;
+                mat.roughnessMap = null;
+                mat.metalness = 0.0;
+                mat.roughness = 0.42;
+              } else if (
+                maxTexUnits <= 4 ||
+                (mat.name !== "MAT_7" && mat.name !== "MAT_8")
+              ) {
+                mat.metalnessMap = null;
+                mat.metalness =
+                  mat.name === "MAT_7"
+                    ? 0.22
+                    : mat.name === "MAT_8"
+                      ? 0.28
+                      : 0.0;
+              }
+            }
+            mat.needsUpdate = true;
+          }
         }
       });
 
@@ -568,13 +614,48 @@ window.addEventListener("pointerup", handlePointerEnd);
 window.addEventListener("pointercancel", handlePointerEnd);
 
 // =========================================================================
-// WebHID Support for DualShock 4 (Sony Vendor ID 0x054C)
+// WebHID & Gamepad Support for DualShock 4 (Sony Vendor ID 0x054C)
 // =========================================================================
 const gpDot = document.getElementById("gp-dot");
 const gpStatus = document.getElementById("gp-status");
 const webhidBtn = document.getElementById("connect-webhid-btn");
+const controllerInputToggle = document.getElementById(
+  "controller-input-toggle",
+);
+const controllerInputLabel = document.getElementById("controller-input-label");
+
 let activeHidDevice = null;
 let gamepadConnected = false;
+let controllerInputEnabled = false; // Off by default even when a controller is detected
+
+function setControllerInputEnabled(enabled) {
+  controllerInputEnabled = Boolean(enabled);
+  if (controllerInputToggle) {
+    controllerInputToggle.checked = controllerInputEnabled;
+  }
+  if (controllerInputLabel) {
+    controllerInputLabel.textContent = controllerInputEnabled
+      ? "Use Controller: On"
+      : "Use Controller: Off";
+  }
+  if (controllerInputEnabled) {
+    stopClipIfRunning();
+    if (demoActive) {
+      demoActive = false;
+      document.getElementById("demo-loop-btn").classList.remove("active");
+    }
+  } else if (!demoActive && !activeClipAction) {
+    for (const k of Object.keys(targetState)) targetState[k] = 0;
+    syncUIFromState();
+  }
+}
+
+if (controllerInputToggle) {
+  controllerInputToggle.checked = false;
+  controllerInputToggle.addEventListener("change", (e) => {
+    setControllerInputEnabled(e.target.checked);
+  });
+}
 
 const DS4_FILTERS = [
   { vendorId: 0x054c, productId: 0x05c4 }, // DualShock 4 v1
@@ -590,7 +671,7 @@ function normalizeByteAxis(byteVal, deadzone = 0.04) {
 }
 
 function handleDS4InputReport(event) {
-  if (demoActive || activeClipAction) return;
+  if (!controllerInputEnabled || demoActive || activeClipAction) return;
   const { data, reportId } = event;
 
   // Determine payload offset:
@@ -727,7 +808,7 @@ async function attachHidDevice(device) {
 }
 
 if ("hid" in navigator) {
-  // Automatically reconnect previously granted WebHID devices
+  // Automatically reconnect previously granted WebHID devices (keeps Use Controller: Off by default)
   navigator.hid.getDevices().then((devices) => {
     const ds4 = devices.find((d) => d.vendorId === 0x054c) || devices[0];
     if (ds4) attachHidDevice(ds4);
@@ -786,7 +867,7 @@ function pollGamepad() {
     gpDot.classList.add("connected");
     gpStatus.textContent = `Gamepad API: ${gp.id}`;
   }
-  if (demoActive || activeClipAction) return;
+  if (!controllerInputEnabled || demoActive || activeClipAction) return;
 
   const b = gp.buttons;
   if (b.length >= 17) {

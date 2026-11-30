@@ -38,8 +38,8 @@ export const BUTTON_TRANSLATIONS = {
   Button_Circle: [0, 0, -0.19],
   Button_Square: [0, 0, -0.19],
   Button_Triangle: [0, 0, -0.19],
-  // PS button sits on an angled bezel; protrudes more at rest and uses a shallower press so it stays proud of the top rim
-  Button_PS: [0, 0.025, -0.085],
+  // PS button sits on an angled bezel; protrudes slightly more at rest and presses in to a balanced depth
+  Button_PS: [0, 0.036, -0.125],
   Button_Share: [0, 0.011, -0.08],
   Button_Options: [0, 0.011, -0.08],
   Bumper_L1: [0, -0.22, 0.0],

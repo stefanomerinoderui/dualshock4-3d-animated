@@ -58,7 +58,7 @@ The static source mesh (`model/source/Dualshock_4.glb`) is programmatically spli
 ### 7. System Buttons (`Button_PS`, `Button_Share`, `Button_Options`)
 
 - **Bezel-Aligned Travel Vectors:**
-  - `Button_PS` sits on the lower angled bezel, shifted outward at rest (`[0.0, -0.025, +0.08]`) so it protrudes further by default, and translates along `[0.0, +0.025, -0.085]` normal to its surface when pressed so it does not sink deep into the housing.
+  - `Button_PS` sits on the lower angled bezel, shifted outward at rest (`[0.0, -0.014, +0.045]`) so it protrudes moderately by default, and translates along `[0.0, +0.036, -0.125]` normal to its surface when pressed.
   - `Button_Share` and `Button_Options` translate along `[0.0, +0.011, -0.08]` to match their shallow flush caps.
 
 ---

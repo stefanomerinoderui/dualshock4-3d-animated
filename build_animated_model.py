@@ -302,15 +302,15 @@ def quat_from_axis_angle(axis, angle_rad):
 def classify_button(center):
     x, y, z = center
     if abs(x) < 1.0 and y < 10.0:
-        # PS button sits on an angled bezel (normal ~ [0, -0.31, 0.95]); sticks out more at rest
-        # and presses in slightly so the cap stays proud of the surrounding rim
+        # PS button sits on an angled bezel (normal ~ [0, -0.31, 0.95]); sticks out slightly more at rest
+        # and presses in to a medium depth without sinking too deep below the top rim
         return (
             "Button_PS",
             [0.0, 8.508, 2.021],
             {
                 "type": "translate",
-                "rest_offset": [0.0, -0.025, 0.08],
-                "delta": [0.0, 0.025, -0.085],
+                "rest_offset": [0.0, -0.014, 0.045],
+                "delta": [0.0, 0.036, -0.125],
             },
         )
     if x < -5.0 and y > 15.5:

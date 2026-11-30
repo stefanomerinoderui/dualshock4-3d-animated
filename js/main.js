@@ -5,7 +5,7 @@ import {
   INITIAL_INPUT_STATE,
   updateDemoState,
   updateProceduralAnimations,
-} from "./animations.js?v=12";
+} from "./animations.js?v=13";
 
 const container = document.getElementById("canvas-container");
 const loadingOverlay = document.getElementById("loading-overlay");
@@ -55,17 +55,17 @@ const targetState = { ...INITIAL_INPUT_STATE };
 
 const QUALITY_TIERS = {
   low: {
-    url: "./model/Dualshock_4_animated_low.glb?v=12",
+    url: "./model/Dualshock_4_animated_low.glb?v=13",
     fileName: "Dualshock_4_animated_low.glb",
     maxPixelRatio: 1.25,
   },
   medium: {
-    url: "./model/Dualshock_4_animated_medium.glb?v=12",
+    url: "./model/Dualshock_4_animated_medium.glb?v=13",
     fileName: "Dualshock_4_animated_medium.glb",
     maxPixelRatio: 1.75,
   },
   high: {
-    url: "./model/Dualshock_4_animated.glb?v=12",
+    url: "./model/Dualshock_4_animated.glb?v=13",
     fileName: "Dualshock_4_animated.glb",
     maxPixelRatio: 2.0,
   },

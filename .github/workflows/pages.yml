@@ -26,7 +26,7 @@ jobs:
       - name: Prepare static site files
         run: |
           mkdir -p _site/model _site/js
-          cp index.html _site/
+          cp index.html styles.css _site/
           cp -r js/* _site/js/
           cp model/Dualshock_4_animated*.glb _site/model/
       - name: Setup Pages

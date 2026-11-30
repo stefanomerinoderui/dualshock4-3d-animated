@@ -146,8 +146,10 @@ def add_accessor(gltf, bin_data, arr, component_type, acc_type, target=None):
     return acc_idx
 
 
-def create_submesh_primitive(gltf, bin_data, orig_prim, vert_indices, tris, pivot):
-    """Creates a new mesh primitive with vertices shifted by -pivot."""
+def create_submesh_primitive(
+    gltf, bin_data, orig_prim, vert_indices, tris, pivot, rest_offset=None
+):
+    """Creates a new mesh primitive with vertices shifted by -pivot (and optional rest_offset)."""
     remap = {int(old_idx): new_idx for new_idx, old_idx in enumerate(vert_indices)}
     new_tris = np.vectorize(remap.get)(tris).astype(np.uint16).reshape(-1)
 
@@ -155,6 +157,8 @@ def create_submesh_primitive(gltf, bin_data, orig_prim, vert_indices, tris, pivo
     sub_pos = (orig_pos[vert_indices] - np.array(pivot, dtype=np.float32)).astype(
         np.float32
     )
+    if rest_offset is not None:
+        sub_pos = (sub_pos + np.array(rest_offset, dtype=np.float32)).astype(np.float32)
 
     new_attrs = {}
     new_attrs["POSITION"] = add_accessor(
@@ -298,11 +302,16 @@ def quat_from_axis_angle(axis, angle_rad):
 def classify_button(center):
     x, y, z = center
     if abs(x) < 1.0 and y < 10.0:
-        # PS button sits on an angled bezel (normal ~ [0, -0.284, 0.959]), reduced travel
+        # PS button sits on an angled bezel (normal ~ [0, -0.31, 0.95]); sticks out more at rest
+        # and presses in slightly so the cap stays proud of the surrounding rim
         return (
             "Button_PS",
             [0.0, 8.508, 2.021],
-            {"type": "translate", "delta": [0.0, 0.04, -0.14]},
+            {
+                "type": "translate",
+                "rest_offset": [0.0, -0.025, 0.08],
+                "delta": [0.0, 0.025, -0.085],
+            },
         )
     if x < -5.0 and y > 15.5:
         return (
@@ -536,8 +545,15 @@ def main():
 
             assert part_name not in created_nodes, f"Duplicate part name: {part_name}"
 
+            rest_offset = motion.get("rest_offset") if motion else None
             new_prim = create_submesh_primitive(
-                gltf, bin_data, orig_prim, merged_verts, merged_tris, pivot
+                gltf,
+                bin_data,
+                orig_prim,
+                merged_verts,
+                merged_tris,
+                pivot,
+                rest_offset=rest_offset,
             )
             new_mesh_idx = len(gltf["meshes"])
             gltf["meshes"].append({"name": part_name, "primitives": [new_prim]})
